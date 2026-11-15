@@ -1,7 +1,7 @@
 import SwiftUI
 
 nonisolated enum LibraryTool: String, Identifiable, CaseIterable {
-    case scan, importPDF, images, documents, text, searchable, fillable, compress, batch, redact, sanitize, protect, compare, sample, templates
+    case scan, importPDF, images, documents, text, searchable, fillable, compress, batch, redact, sanitize, protect, compare, word, sample, templates
     var id: Self { self }
 
     var title: String {
@@ -20,6 +20,7 @@ nonisolated enum LibraryTool: String, Identifiable, CaseIterable {
         case .redact: "Redact PDF"
         case .sanitize: "Inspect & Sanitize"
         case .protect: "Protect PDF"
+        case .word: "Export to Word"
         case .compare: "Compare PDFs"
         }
     }
@@ -40,6 +41,7 @@ nonisolated enum LibraryTool: String, Identifiable, CaseIterable {
         case .redact: "Permanently remove marked information in a new copy"
         case .sanitize: "See what a PDF carries, then make a safer copy"
         case .protect: "Require a password to open a new copy"
+        case .word: "Recover editable DOCX text entirely on-device"
         case .compare: "Find text changes between two PDFs on-device"
         }
     }
@@ -60,13 +62,14 @@ nonisolated enum LibraryTool: String, Identifiable, CaseIterable {
         case .redact: "eye.slash"
         case .sanitize: "checkmark.shield"
         case .protect: "lock.doc"
+        case .word: "doc.text"
         case .compare: "arrow.left.arrow.right"
         }
     }
 }
 
 nonisolated enum LibraryPDFTool: String, CaseIterable, Identifiable {
-    case searchable, fillable, compress, redact, sanitize, protect, compare
+    case searchable, fillable, compress, redact, sanitize, protect, compare, word
     var id: Self { self }
     var title: String {
         switch self {
@@ -76,6 +79,7 @@ nonisolated enum LibraryPDFTool: String, CaseIterable, Identifiable {
         case .redact: "Redact PDF"
         case .sanitize: "Inspect & Sanitize"
         case .protect: "Protect PDF"
+        case .word: "Export to Word"
         case .compare: "Compare PDFs"
         }
     }
@@ -87,6 +91,7 @@ nonisolated enum LibraryPDFTool: String, CaseIterable, Identifiable {
         case .redact: "eye.slash"
         case .sanitize: "checkmark.shield"
         case .protect: "lock.doc"
+        case .word: "doc.text"
         case .compare: "arrow.left.arrow.right"
         }
     }
@@ -124,6 +129,7 @@ struct LibraryToolsView: View {
                     toolRow(.sample)
                 }
                 Section("More ways to convert") {
+                    toolRow(.word)
                     toolRow(.documents)
                     toolRow(.text)
                     toolRow(.batch)

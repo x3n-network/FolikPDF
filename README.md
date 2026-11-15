@@ -16,7 +16,7 @@ Folik is a native, local-first PDF reader and workspace for iPhone and iPad. It 
 
 The updated library in **Folik 1.0.2**. Browse in a list or grid, resume reading, merge selected PDFs, and recover removed documents from Recently Deleted.
 
-Current development version: **1.0.4**. See the [1.0.4 release notes](docs/RELEASE_NOTES_1.0.4.md) for the combined usability and performance polish, and [performance measurements](docs/PERFORMANCE_1.0.4.md) for the latest optimization results.
+Current development version: **1.0.6**, including the adaptive Duo reader workspace and [offline PDF-to-Word export](docs/PDF_WORD_EXPORT.md). See the [1.0.4 release notes](docs/RELEASE_NOTES_1.0.4.md) and [performance measurements](docs/PERFORMANCE_1.0.4.md) for the earlier usability and performance work.
 
 ## Current capabilities
 
@@ -132,6 +132,12 @@ Choose **Add (+) → Compress PDF**, then Keep Resolution, Screen Optimized, or 
 ### Existing-PDF OCR
 
 Choose **Add (+) → Make PDF Searchable**. Folik adds an invisible text layer to scanned pages and saves a reviewed new copy. Pages already containing text or annotations are preserved and skipped; the preview reports the counts. OCR can make mistakes, and page destinations/outlines may change. Protected PDFs are not accepted. Input/output limits are 100 MB, 500 pages, and page dimensions up to 40 inches; raster recognition is limited to 3,500 pixels on the longest side. Original page graphics are retained on processed pages.
+
+### Export PDF to Word
+
+Choose **Add & Tools → Export to Word**, or a library document’s **… → Tools → Export to Word**. Conversion runs entirely on-device with no account, server, or document upload. Choose **Editable layout** to reconstruct positioned editable text, supported embedded images, fonts, sizes, colors and page dimensions; or **Plain text** for a simple text-only copy. Whole-page screenshots are not offered as Word reconstruction. Editable modes optionally use on-device OCR for pages without selectable text. Review the conversion notes and text excerpt, then choose **Save Word Document…** and a destination in Files. Choosing a cloud-backed destination is your choice, not part of conversion. The source PDF remains unchanged.
+
+Editable layout is an approximation, not a full reverse-layout engine: unavailable fonts may be substituted; unsupported image encodings/transforms, vector graphics, table structure, forms, signatures and annotations may be omitted or simplified, with conversion notes. Text remains editable and supported images remain separate image objects rather than a screenshot of the page. Scans use OCR text recovery; their original full-page scan is not layered over the reconstructed text. Review important exports in Word or Pages, where pagination and appearance may vary. Protected PDFs are rejected. Limits: 100 MB input, 500 pages, standard PDF processing page dimensions, and 2 MB of recovered UTF-8 text. A text excerpt is not a rendered Word preview.
 
 ### Office document conversion
 
