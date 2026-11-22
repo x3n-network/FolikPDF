@@ -1,6 +1,7 @@
 import CoreGraphics
 import Combine
 import Foundation
+import OSLog
 #if DEBUG
 import UIKit
 import PDFKit
@@ -13,7 +14,13 @@ final class DocumentLibrary: ObservableObject {
     @Published private(set) var isRefreshing = false
     private var inventoryCache: [LibraryDocument] = []
     private var inventoryRevision = 0
-    private var pendingRefresh: Task<Void, Never>?
+    static let shared = DocumentLibrary()
+
+    private var pendingRefresh: Task<Bool, Never>?
+    private var needsFullRefresh = false
+    private var needsInventoryApply = false
+    private var loggedAutomaticRefreshFailure = false
+    private static let logger = Logger(subsystem: "com.x3nllc.Folik", category: "Library")
     private var bulkMutationDepth = 0
     private(set) var inventoryRefreshCount = 0
     private(set) var lastParsedPDFCount = 0
@@ -123,6 +130,25 @@ final class DocumentLibrary: ObservableObject {
             errorMessage = error.localizedDescription
             return []
         }
+    }
+
+    func importShortcutPDFs(copy: @escaping @Sendable (URL) throws -> [URL]) async throws -> Int {
+        guard !isImporting else { throw ShortcutImportBusy() }
+        isImporting = true
+        importStatus = "Importing PDFs…"
+        defer {
+            isImporting = false
+            importStatus = nil
+        }
+        let directory = documentsDirectory
+        let worker = Task.detached(priority: .userInitiated) { try copy(directory) }
+        let imported = try await withTaskCancellationHandler(operation: { try await worker.value }, onCancel: { worker.cancel() })
+        await refreshInBackground()
+        return imported.count
+    }
+
+    private struct ShortcutImportBusy: LocalizedError {
+        var errorDescription: String? { String(localized: "Folik is finishing another import. Try again in a moment.") }
     }
 
     @discardableResult
@@ -304,6 +330,66 @@ final class DocumentLibrary: ObservableObject {
         organization = records
     }
 
+    struct BatchOrganizationChange {
+        let documentID: UUID
+        let before: LibraryMetadata
+        let after: LibraryMetadata
+    }
+
+    /// A nil folder leaves each existing folder alone. Tags are added, not replaced.
+    @discardableResult
+    func organizeBatch(_ selection: [LibraryDocument], folder: String?, addingTags tags: [String]) throws -> [BatchOrganizationChange] {
+        guard !selection.isEmpty else { throw CocoaError(.fileNoSuchFile) }
+        let additions = try LibraryMetadata.validated(folder: folder ?? "", tags: tags)
+        guard folder != nil || !additions.tags.isEmpty else { return [] }
+        var records = try LibraryOrganization.load(from: organizationURL)
+        var changes: [BatchOrganizationChange] = []
+        for selected in selection {
+            guard let document = document(id: selected.id), fileManager.fileExists(atPath: document.url.path) else {
+                throw CocoaError(.fileNoSuchFile)
+            }
+            let filename = document.url.lastPathComponent
+            let existing = records[filename] ?? LibraryMetadata()
+            var seen = Set(existing.tags.map { $0.lowercased() })
+            let newTags = additions.tags.filter { seen.insert($0.lowercased()).inserted }
+            var updated = try LibraryMetadata.validated(
+                folder: folder == nil ? existing.folder : additions.folder,
+                tags: existing.tags + newTags
+            )
+            updated.documentID = document.id
+            updated.isFavorite = existing.isFavorite
+            guard existing.folder != updated.folder || existing.tags != updated.tags else { continue }
+            changes.append(BatchOrganizationChange(documentID: document.id, before: existing, after: updated))
+            records[filename] = updated
+        }
+        guard !changes.isEmpty else { return [] }
+        try LibraryOrganization.save(records, to: organizationURL)
+        organization = records
+        return changes
+    }
+
+    /// Restore only labels still matching this action. A later edit in another window wins.
+    func undoBatchOrganization(_ changes: [BatchOrganizationChange]) throws -> Int {
+        var records = try LibraryOrganization.load(from: organizationURL)
+        let currentDocuments = Dictionary(uniqueKeysWithValues: documents.map { ($0.id, $0) })
+        var restored = 0
+        for change in changes {
+            guard let document = currentDocuments[change.documentID],
+                  fileManager.fileExists(atPath: document.url.path) else { continue }
+            let filename = document.url.lastPathComponent
+            guard var current = records[filename], current.documentID == change.documentID,
+                  current.folder == change.after.folder, current.tags == change.after.tags else { continue }
+            current.folder = change.before.folder
+            current.tags = change.before.tags
+            records[filename] = current
+            restored += 1
+        }
+        guard restored > 0 else { return 0 }
+        try LibraryOrganization.save(records, to: organizationURL)
+        organization = records
+        return restored
+    }
+
     func setFavorite(_ isFavorite: Bool, for documents: [LibraryDocument]) throws {
         guard !documents.isEmpty else { return }
         var records = try LibraryOrganization.load(from: organizationURL)
@@ -476,34 +562,68 @@ final class DocumentLibrary: ObservableObject {
     }
 
     func refreshInBackground() async {
-        inventoryRevision += 1
-        if let pendingRefresh { await pendingRefresh.value; return }
+        _ = await refreshLibrary()
+    }
+
+    /// Also used by Shortcuts, which waits for the shared library to finish reconciling.
+    func refreshLibrary() async -> Bool {
+        needsFullRefresh = true
         isRefreshing = true
+        return await reconcileInventory()
+    }
+
+    /// Poll only while active. Directory change events alone can miss edits to an existing PDF.
+    func monitorFolderWhileActive() async {
+        while !Task.isCancelled {
+            _ = await reconcileInventory()
+            do {
+                try await Task.sleep(for: .seconds(3), tolerance: .milliseconds(500))
+            } catch {
+                return
+            }
+        }
+    }
+
+    private func reconcileInventory() async -> Bool {
+        inventoryRevision += 1
+        if let pendingRefresh { return await pendingRefresh.value }
         let task = Task { @MainActor in
             defer {
                 self.pendingRefresh = nil
+                self.needsFullRefresh = false
                 self.isRefreshing = false
             }
             while true {
                 let revision = self.inventoryRevision
                 let directory = self.documentsDirectory
                 let previous = self.inventoryCache
+                let priority: TaskPriority = self.needsFullRefresh ? .userInitiated : .utility
                 do {
-                    let snapshot = try await Task.detached(priority: .userInitiated) {
+                    let snapshot = try await Task.detached(priority: priority) {
                         try LibraryInventory.read(directory: directory, previous: previous)
                     }.value
-                    // A mutation during enumeration invalidates the snapshot, not the user's change.
+                    // A refresh request or mutation during enumeration invalidates the snapshot.
                     guard revision == self.inventoryRevision else { continue }
-                    try self.applyInventory(snapshot)
+                    if self.needsFullRefresh || self.needsInventoryApply || snapshot.documents != previous {
+                        try self.applyInventory(snapshot)
+                    }
+                    self.loggedAutomaticRefreshFailure = false
+                    return true
                 } catch {
                     guard revision == self.inventoryRevision else { continue }
-                    self.errorMessage = "Folik couldn’t load your library. \(error.localizedDescription)"
+                    // Automatic checks retry without showing an alert each time.
+                    if self.needsFullRefresh {
+                        self.errorMessage = "Folik couldn’t load your library. \(error.localizedDescription)"
+                    } else if !self.loggedAutomaticRefreshFailure {
+                        Self.logger.error("Automatic library refresh failed: \(error.localizedDescription, privacy: .private)")
+                        self.loggedAutomaticRefreshFailure = true
+                    }
+                    return false
                 }
-                return
             }
         }
         pendingRefresh = task
-        await task.value
+        return await task.value
     }
 
     /// Used by synchronous metadata operations and deterministic fixture setup.
@@ -521,6 +641,8 @@ final class DocumentLibrary: ObservableObject {
     private func applyInventory(_ snapshot: LibraryInventorySnapshot) throws {
         inventoryRefreshCount += 1
         lastParsedPDFCount = snapshot.parsedPDFCount
+        // Parsed PDF metadata may still be reusable even if the sidecar update fails.
+        needsInventoryApply = true
         inventoryCache = snapshot.documents
         let discovered = snapshot.documents
         var resolvedSuccessfully = false
@@ -548,6 +670,10 @@ final class DocumentLibrary: ObservableObject {
             let identifier: UUID
             if let existing = metadata.documentID, usedIDs.insert(existing).inserted {
                 identifier = existing
+            } else if metadata.documentID == nil, usedIDs.insert(document.id).inserted {
+                // Reuse the discovery ID if this PDF was already shown during a failed save.
+                identifier = document.id
+                metadata.documentID = identifier
             } else {
                 identifier = UUID()
                 metadata.documentID = identifier
@@ -568,6 +694,7 @@ final class DocumentLibrary: ObservableObject {
         if records != previous { try LibraryOrganization.save(records, to: organizationURL) }
         organization = records
         readingResume = readerStateStore.mostRecent(in: documents)
+        needsInventoryApply = false
     }
 
     #if DEBUG

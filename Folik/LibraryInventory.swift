@@ -30,6 +30,10 @@ nonisolated enum LibraryInventory {
             guard let provider = CGDataProvider(url: url as CFURL), let pdf = CGPDFDocument(provider) else { continue }
             documents.append(LibraryDocument(id: old?.id ?? UUID(), url: url, pageCount: pdf.numberOfPages, fileSize: size, modifiedAt: modified))
         }
-        return LibraryInventorySnapshot(documents: documents.sorted { $0.modifiedAt > $1.modifiedAt }, parsedPDFCount: parsed)
+        let sorted = documents.sorted {
+            if $0.modifiedAt != $1.modifiedAt { return $0.modifiedAt > $1.modifiedAt }
+            return $0.url.path < $1.url.path
+        }
+        return LibraryInventorySnapshot(documents: sorted, parsedPDFCount: parsed)
     }
 }

@@ -2,8 +2,10 @@ import SwiftUI
 
 @main
 struct FolikApp: App {
-    @StateObject private var library = DocumentLibrary()
+    @StateObject private var library = DocumentLibrary.shared
     @StateObject private var appLock = AppLockManager()
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var folderMonitor: Task<Void, Never>?
 
     init() {
         #if DEBUG
@@ -24,12 +26,14 @@ struct FolikApp: App {
             }
                 .environmentObject(library)
         }
+        .onChange(of: scenePhase, initial: true) { _, phase in
+            // The app-level phase is active whenever at least one window is active.
+            folderMonitor?.cancel()
+            folderMonitor = phase == .active ? Task { await library.monitorFolderWhileActive() } : nil
+        }
 
         WindowGroup("PDF", id: "pdf", for: String.self) { $documentReference in
-            FolikSceneRoot(appLock: appLock, becameActive: {
-                await library.refreshInBackground()
-                await importSharedPDFsIfAppropriate()
-            }) {
+            FolikSceneRoot(appLock: appLock, becameActive: importSharedPDFsIfAppropriate) {
                 DocumentWindowView(reference: documentReference)
             }
                 .environmentObject(library)

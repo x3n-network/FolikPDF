@@ -117,11 +117,17 @@ Drop one or more PDFs from Files or another app anywhere over the Folik library 
 
 Choose **Add (+) → Batch to PDF** for up to 20 files and 100 MB total. Add PDFs, supported Office documents, TXT/RTF, or images; move items up/down or remove them before preparing separate PDFs or one combined document. Review each prepared result and its conversion notes, then save the batch. Folik asks before discarding a changed batch. Duplicate filenames get unique suffixes. Preparation failures save nothing; library saving stages and validates every PDF first and rolls back newly moved files on a handled failure. Originals remain unchanged. Combined PDFs can change outlines and page destinations, and retain the conversion limits of each source format.
 
+### Manage the Folik folder in Files
+
+On iPad, PDFs stored directly in **Files → On My iPad → Folik** are the same files shown in the Folik library. Add, replace, rename, or remove them there and the library updates while Folik is active or when you return to it. Deletions made in Files are handled by Files, not by Folik’s Recently Deleted.
+
+For an immediate check, choose **Library Actions (•••) → Refresh Library**. If you copy PDFs with Shortcuts, add Folik’s **Refresh Library** after the last file operation. Or pass PDFs directly to **Import PDFs**, which adds copies to the library and returns the number imported. It accepts up to 20 readable PDFs totaling 100 MB per action and leaves originals unchanged. Neither action mirrors a separate source folder or syncs across devices. For examples, open **Settings → Automation → Library Shortcuts**.
+
 ### Library organization and search
 
 Tap a matching page excerpt to open that exact page with the query active in Find.
 
-Use a document’s **… → Organize** menu to assign a virtual folder and comma-separated tags. Folder and tag filters narrow the library without moving or renaming files. Organization is stored atomically in an app-local sidecar; unreadable metadata is not silently overwritten. Folder names are limited to 80 characters, with up to 20 tags of 40 characters each.
+Use a document’s **… → Organize** menu to assign a virtual folder and comma-separated tags. To organize a batch, use **Select → More → Organize**. Change the folder only when you want to move the selection to a different virtual folder, or add tags without replacing existing ones. Folder and tag filters narrow the library without moving or renaming files. Organization is stored atomically in an app-local sidecar; unreadable metadata is not silently overwritten. Folder names are limited to 80 characters, with up to 20 tags of 40 characters each.
 
 Library search matches filenames, folder/tag labels, and selectable PDF text, with matching-page counts and highlighted excerpts. A compact first set is shown initially; expand a result to reveal the remaining retained matching pages. Search runs off the main thread, debounces typing, and cancels superseded requests. To make repeat searches fast, extracted text is kept in a bounded, disposable cache protected by iOS file protection; entries are invalidated when a source PDF changes and stale entries are removed. Nothing is uploaded, and the cache is never required to open a document. Locked, unreadable, or oversized documents are skipped with a count. Scanned documents need OCR first.
 

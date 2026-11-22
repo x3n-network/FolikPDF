@@ -46,8 +46,8 @@ struct LibraryActionNoticeHost: View {
                     message: notice.message,
                     actionTitle: notice.actionTitle,
                     action: {
-                        notice.action?()
                         dismissNotice()
+                        notice.action?()
                     }
                 ))
                 .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
@@ -288,6 +288,20 @@ struct LibraryView: View {
             }
         }
         ToolbarItemGroup(placement: .primaryAction) {
+            Menu {
+                Button {
+                    Task {
+                        if await library.refreshLibrary() { showNotice("Library refreshed") }
+                    }
+                } label: {
+                    Label("Refresh Library", systemImage: "arrow.clockwise")
+                }
+                .disabled(library.isRefreshing || isImporting)
+            } label: {
+                Label("Library Actions", systemImage: "ellipsis.circle")
+            }
+            .accessibilityIdentifier("library.actions")
+
             Button(action: openSettings) {
                 Label("Settings", systemImage: "gearshape")
             }
@@ -321,8 +335,28 @@ struct LibraryView: View {
 
     private func organizationEditor(for selection: LibraryDocumentSelection) -> some View {
         let count = selection.documents.count
-        return DocumentOrganizationView(documents: selection.documents) {
-            showNotice(count == 1 ? "Organization saved" : "Organized \(count) documents")
+        return DocumentOrganizationView(documents: selection.documents) { changes in
+            if count == 1 {
+                showNotice("Organization saved")
+            } else if changes.isEmpty {
+                showNotice("No organization changes")
+            } else {
+                let message = changes.count == 1 ? "Organized 1 document" : "Organized \(changes.count) documents"
+                showNotice(message, actionTitle: "Undo") {
+                    do {
+                        let restored = try library.undoBatchOrganization(changes)
+                        if restored == changes.count {
+                            showNotice("Organization undone")
+                        } else if restored > 0 {
+                            showNotice("Restored labels where they hadn’t changed")
+                        } else {
+                            showNotice("No documents to undo")
+                        }
+                    } catch {
+                        library.errorMessage = "Folik couldn’t undo that organization change. \(error.localizedDescription)"
+                    }
+                }
+            }
         }
     }
 

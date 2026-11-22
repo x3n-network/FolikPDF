@@ -1207,7 +1207,8 @@ final class FolikUITests: XCTestCase {
 
         XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 3))
         let settingsElements = app.descendants(matching: .any)
-        XCTAssertTrue(app.staticTexts["Version 1.0.4 (1)"].exists)
+        let version = app.staticTexts.matching(NSPredicate(format: "label MATCHES %@", #"Version [0-9]+\.[0-9]+\.[0-9]+ \([0-9]+\)"#)).firstMatch
+        XCTAssertTrue(version.exists)
         XCTAssertTrue(settingsElements["settings.help"].exists)
         settingsElements["settings.help"].tap()
         XCTAssertTrue(app.navigationBars["Using Folik"].waitForExistence(timeout: 3))

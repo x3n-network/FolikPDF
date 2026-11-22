@@ -12,6 +12,28 @@ struct SettingsView: View {
         string: "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/"
     )!
 
+    private var libraryShortcutsGuide: some View {
+        List {
+            Section {
+                Label("Import PDFs", systemImage: "arrow.down.document")
+                    .font(.headline)
+                Text("Use this when your shortcut already has PDFs to add. Pass them to Import PDFs to save copies in Folik and leave the originals unchanged. You don’t need a separate copy or refresh step.")
+            }
+            Section {
+                Label("Refresh Library", systemImage: "arrow.clockwise")
+                    .font(.headline)
+                Text("Use this if your shortcut already manages files in Folik’s folder. Place Refresh Library after the last copy or delete so Folik can check the folder without reopening the app.")
+            }
+            Section {
+                ShortcutsLink()
+            } footer: {
+                Text("In the Shortcuts editor, search for Folik or for the action name.")
+            }
+        }
+        .navigationTitle("Library Shortcuts")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
     private var versionDescription: String {
         let info = Bundle.main.infoDictionary
         let version = info?["CFBundleShortVersionString"] as? String ?? "1.0"
@@ -57,6 +79,12 @@ struct SettingsView: View {
                 Section("Automation") {
                     ShortcutsLink()
                         .accessibilityIdentifier("settings.shortcuts")
+                    NavigationLink {
+                        libraryShortcutsGuide
+                    } label: {
+                        Label("Library Shortcuts", systemImage: "wand.and.stars")
+                    }
+                    .accessibilityIdentifier("settings.shortcutsGuide")
                     Text("Use Sanitize PDF in Shortcuts, Siri, Spotlight, or an automation. Processing stays on-device and returns a new file without changing the original.")
                         .font(.footnote)
                         .foregroundStyle(FolikTheme.mutedInk)

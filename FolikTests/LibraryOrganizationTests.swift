@@ -105,6 +105,48 @@ final class LibraryOrganizationTests: XCTestCase {
         XCTAssertTrue(library.documents.allSatisfy { library.metadata(for: $0).folder == "Work" })
         XCTAssertEqual(library.documents.filter { library.metadata(for: $0).isFavorite }.count, 1)
     }
+    func testBatchUndoRestoresDistinctLabelsAndPreservesNewFavorite() throws {
+        let root = try directory(); defer { try? FileManager.default.removeItem(at: root) }
+        try write("First", to: root.appendingPathComponent("First.pdf"))
+        try write("Second", to: root.appendingPathComponent("Second.pdf"))
+        let library = DocumentLibrary(documentsDirectory: root)
+        let first = try XCTUnwrap(library.documents.first { $0.displayName == "First" })
+        let second = try XCTUnwrap(library.documents.first { $0.displayName == "Second" })
+        try library.organize(first, folder: "Work", tags: ["receipt"])
+        try library.organize(second, folder: "Home", tags: ["tax"])
+
+        let undo = try library.organizeBatch([first, second], folder: "Archive", addingTags: ["review"])
+        XCTAssertEqual(undo.count, 2)
+        try library.setFavorite(true, for: [first])
+        XCTAssertEqual(try library.undoBatchOrganization(undo), 2)
+        XCTAssertEqual(try library.undoBatchOrganization(undo), 0)
+
+        let reopened = DocumentLibrary(documentsDirectory: root)
+        XCTAssertEqual(reopened.metadata(for: first), LibraryMetadata(folder: "Work", tags: ["receipt"], isFavorite: true, documentID: first.id))
+        XCTAssertEqual(reopened.metadata(for: second), LibraryMetadata(folder: "Home", tags: ["tax"], documentID: second.id))
+    }
+
+    func testBatchUndoSkipsNewerEditsAndMissingFiles() throws {
+        let root = try directory(); defer { try? FileManager.default.removeItem(at: root) }
+        for name in ["First", "Second", "Third"] {
+            try write(name, to: root.appendingPathComponent(name + ".pdf"))
+        }
+        let library = DocumentLibrary(documentsDirectory: root)
+        let first = try XCTUnwrap(library.documents.first { $0.displayName == "First" })
+        let second = try XCTUnwrap(library.documents.first { $0.displayName == "Second" })
+        let third = try XCTUnwrap(library.documents.first { $0.displayName == "Third" })
+        let undo = try library.organizeBatch(library.documents, folder: "Archive", addingTags: ["review"])
+
+        try library.organize(first, folder: "Newer edit", tags: ["later"])
+        try FileManager.default.removeItem(at: second.url)
+        XCTAssertEqual(try library.undoBatchOrganization(undo), 1)
+        XCTAssertEqual(library.metadata(for: first).folder, "Newer edit")
+        XCTAssertEqual(library.metadata(for: first).tags, ["later"])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: second.url.path))
+        XCTAssertEqual(library.metadata(for: third).folder, "")
+        XCTAssertTrue(library.metadata(for: third).tags.isEmpty)
+    }
+
     func testSearchFindsPageAndDiacriticsAndDoesNotReuseStaleText() throws {
         let root = try directory(); defer { try? FileManager.default.removeItem(at: root) }
         let url = root.appendingPathComponent("Unrelated filename.pdf")

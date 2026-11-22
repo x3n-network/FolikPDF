@@ -83,7 +83,7 @@ nonisolated enum SharedPDFInbox {
         try fileManager.createDirectory(at: staging, withIntermediateDirectories: true)
         defer { try? fileManager.removeItem(at: staging) }
 
-        var reserved = Set(try pendingFiles(in: inboxDirectory, fileManager: fileManager).map(\.lastPathComponent))
+        var reserved = Set(try fileManager.contentsOfDirectory(atPath: inboxDirectory.path))
         var staged: [(temporary: URL, destination: URL)] = []
         for source in sourceURLs {
             try Task.checkCancellation()
@@ -180,11 +180,12 @@ nonisolated enum SharedPDFInbox {
     }
 
     private static func uniqueFilename(_ filename: String, reserved: Set<String>) -> String {
-        guard !reserved.contains(filename) else {
+        let names = Set(reserved.map { $0.precomposedStringWithCanonicalMapping.lowercased() })
+        guard !names.contains(filename.precomposedStringWithCanonicalMapping.lowercased()) else {
             let source = URL(fileURLWithPath: filename)
             let stem = source.deletingPathExtension().lastPathComponent
             var number = 2
-            while reserved.contains("\(stem) \(number).pdf") { number += 1 }
+            while names.contains("\(stem) \(number).pdf".precomposedStringWithCanonicalMapping.lowercased()) { number += 1 }
             return "\(stem) \(number).pdf"
         }
         return filename
