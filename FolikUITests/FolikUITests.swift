@@ -1216,15 +1216,65 @@ final class FolikUITests: XCTestCase {
         app.navigationBars["Using Folik"].buttons.element(boundBy: 0).tap()
         XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 3))
         XCTAssertTrue(settingsElements["settings.shortcuts"].waitForExistence(timeout: 3))
-        app.swipeUp()
-        XCTAssertTrue(settingsElements["settings.website"].exists)
-        XCTAssertTrue(settingsElements["settings.openSource"].exists)
-        XCTAssertTrue(settingsElements["settings.feedback"].exists)
-        app.swipeUp()
-        XCTAssertTrue(app.staticTexts["Documents stay on this device"].exists)
-        XCTAssertTrue(app.staticTexts["Scans and text recognition run locally"].exists)
-        app.swipeUp()
-        XCTAssertTrue(settingsElements["settings.eula"].waitForExistence(timeout: 3))
+        for element in [
+            settingsElements["settings.website"],
+            settingsElements["settings.openSource"],
+            settingsElements["settings.feedback"],
+            app.staticTexts["Documents stay on this device"],
+            app.staticTexts["Scans and text recognition run locally"],
+            settingsElements["settings.eula"]
+        ] {
+            revealSettingsElement(element, in: app)
+        }
+    }
+
+    func testPortraitSettingsOffersMoreFromX3N() {
+        verifyMoreFromX3N(orientation: .portrait)
+    }
+
+    func testLandscapeSettingsOffersMoreFromX3N() {
+        verifyMoreFromX3N(orientation: .landscapeLeft)
+    }
+
+    private func verifyMoreFromX3N(orientation: UIDeviceOrientation) {
+        XCUIDevice.shared.orientation = orientation
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-test-fixture"]
+        app.launch()
+        let window = app.windows.firstMatch
+        let expectedOrientation = NSPredicate { _, _ in
+            let frame = window.frame
+            return orientation.isLandscape ? frame.width > frame.height : frame.height > frame.width
+        }
+        wait(for: [XCTNSPredicateExpectation(predicate: expectedOrientation, object: nil)], timeout: 8)
+
+        let settings = app.buttons["library.settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 5))
+        settings.tap()
+        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
+
+        let elements = app.descendants(matching: .any)
+        for (identifier, label) in [
+            ("settings.moreFromX3N.heading", "More from X3N"),
+            ("settings.moreFromX3N.kelvik", "Kelvik, opens the App Store"),
+            ("settings.moreFromX3N.pantryvault", "PantryVault, opens the App Store")
+        ] {
+            let element = elements[identifier]
+            revealSettingsElement(element, in: app)
+            XCTAssertEqual(element.label, label)
+        }
+    }
+
+    private func revealSettingsElement(_ element: XCUIElement, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+        let list = app.collectionViews.firstMatch
+        let scrollArea = list.exists ? list : app
+        let start = scrollArea.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.75))
+        let end = scrollArea.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35))
+        for _ in 0..<12 where !element.isHittable {
+            start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.1)
+        }
+        XCTAssertTrue(element.isHittable, "Settings should expose \(element).", file: file, line: line)
     }
 
     func testAppLockCoversTheLibraryUntilAuthentication() {

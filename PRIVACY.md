@@ -32,7 +32,7 @@ PDF comparison extracts and normalizes selectable page text on-device, aligns ma
 
 ## Network access
 
-The current app does not require network access for its functionality.
+The current app does not require network access for its functionality. The optional **More from X3N** links in Settings open Apple’s App Store product pages through the system only when selected. Folik does not track link use or send document data with these links.
 
 ## Diagnostics
 

@@ -34,6 +34,16 @@ struct SettingsView: View {
         .navigationBarTitleDisplayMode(.inline)
     }
 
+    private func appStoreLink(_ title: String, detail: String, slug: String, appID: String) -> some View {
+        Link(destination: URL(string: "https://apps.apple.com/app/id\(appID)")!) {
+            ExternalLinkRow(title: title, detail: detail, systemImage: "app")
+                .frame(minHeight: 44)
+        }
+        .accessibilityIdentifier("settings.moreFromX3N.\(slug)")
+        .accessibilityLabel("\(title), opens the App Store")
+        .accessibilityHint(detail)
+    }
+
     private var versionDescription: String {
         let info = Bundle.main.infoDictionary
         let version = info?["CFBundleShortVersionString"] as? String ?? "1.0"
@@ -162,6 +172,22 @@ struct SettingsView: View {
                     Label("Read, search, scan, and organize PDFs", systemImage: "doc.text.magnifyingglass")
                     Label("Fill forms and add signatures", systemImage: "signature")
                     Label("Annotate, bookmark, and export", systemImage: "square.and.pencil")
+                }
+
+                Section {
+                    appStoreLink(
+                        "Kelvik", detail: "Maintenance logbook for vehicles, boats and equipment",
+                        slug: "kelvik", appID: "6769584519"
+                    )
+                    appStoreLink(
+                        "PantryVault", detail: "Pantry and household inventory",
+                        slug: "pantryvault", appID: "6755187375"
+                    )
+                } header: {
+                    Text("More from X3N")
+                        .accessibilityIdentifier("settings.moreFromX3N.heading")
+                } footer: {
+                    Text("Other apps from X3N. Folik never shows ads or tracks you.")
                 }
 
                 Section {
