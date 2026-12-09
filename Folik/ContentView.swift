@@ -190,6 +190,8 @@ struct ContentView: View {
                 ComparePDFView(initialURL: request.sourceURL)
             } else if request.tool == .word {
                 WordExportView(initialURL: request.sourceURL)
+            } else if request.tool == .exportImages {
+                ImageExportView(initialURL: request.sourceURL)
             } else {
                 PDFToolView(compress: request.tool == .compress, initialURL: request.sourceURL) { document in
                     convertedDocument = document
@@ -368,6 +370,7 @@ struct ContentView: View {
         case .protect: pdfToolRequest = LibraryPDFToolRequest(tool: .protect)
         case .compare: pdfToolRequest = LibraryPDFToolRequest(tool: .compare)
         case .word: pdfToolRequest = LibraryPDFToolRequest(tool: .word)
+        case .exportImages: pdfToolRequest = LibraryPDFToolRequest(tool: .exportImages)
         }
     }
 

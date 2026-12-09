@@ -26,9 +26,7 @@ enum DocumentExporter {
         try Task.checkCancellation()
         guard mode != .original else { return sourceURL }
         let manager = FileManager.default
-        let directory = root.appendingPathComponent(UUID().uuidString, isDirectory: true)
-        try manager.createDirectory(at: directory, withIntermediateDirectories: true,
-                                    attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication])
+        let directory = try makeExportDirectory(in: root)
         let filename = sourceURL.deletingPathExtension().lastPathComponent + mode.fileSuffix + ".pdf"
         let destination = directory.appendingPathComponent(filename)
         do {
@@ -42,6 +40,21 @@ enum DocumentExporter {
         } catch {
             try? manager.removeItem(at: directory)
             throw error
+        }
+    }
+
+    nonisolated static func makeExportDirectory(in root: URL) throws -> URL {
+        let directory = root.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
+                                                attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication])
+        return directory
+    }
+
+    nonisolated static func removeExportAfterHandoff(at url: URL) {
+        Task.detached {
+            // Give receiving apps a grace period after the system reports completion.
+            try? await Task.sleep(for: .seconds(60))
+            removeExport(at: url)
         }
     }
 

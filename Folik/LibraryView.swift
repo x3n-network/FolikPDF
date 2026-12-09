@@ -1000,6 +1000,7 @@ private struct DocumentRow: View {
                             Button { openTool(tool) } label: {
                                 Label(tool.title, systemImage: tool.icon)
                             }
+                            .accessibilityIdentifier("tools.\(tool.rawValue)")
                         }
                     } label: {
                         Label("Tools", systemImage: "wrench.and.screwdriver")

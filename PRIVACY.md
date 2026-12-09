@@ -20,6 +20,10 @@ Reusable signatures and initials are stored as files in Folik's local app contai
 
 Folik never overwrites the original when preparing an editable, flattened, redacted, or sanitized export. Flattened copies remove interactive form and annotation objects after painting their visible content onto the pages. A sanitized copy rebuilds every page as an image so source metadata, selectable or hidden text, links, outlines, attachments, scripts/actions, and editable objects are not copied. This intentionally removes document accessibility text and invalidates existing digital signatures in the new copy.
 
+## Page image export
+
+Folik renders PNG and JPEG copies of PDF pages entirely on-device without uploading anything or rewriting the PDF. Images can include visible form values, signatures, and annotations. Folik discards temporary files on cancellation or when leaving an unshared preview, allows a brief grace period after handing files to the system, and removes expired exports on launch. Files you explicitly share or save are outside Folik’s cleanup.
+
 ## Privacy reports
 
 PDF privacy reports are generated on-device and are not retained as separate records. Folik inspects common metadata and supported PDF structures, including forms, annotations, links, outlines, attachments, embedded files, catalog-level scripts/actions, and digital-signature fields. Signature reporting can distinguish an unsigned field from a field that contains a PDF signature dictionary, but it does not cryptographically verify identity, certificate trust, or integrity. A report is a bounded compatibility check, not a guarantee that every vendor-specific or malformed PDF object can be identified.

@@ -1314,6 +1314,14 @@ final class DocumentSession: NSObject, ObservableObject, PDFDocumentDelegate {
         return await task.value
     }
 
+    func documentForImageExport() async throws -> PDFDocument {
+        guard let document, !isLocked else { throw PDFImageExportError.locked }
+        // Read the unlocked session, including its current appearances, without saving a PDF.
+        commitPendingEdits?()
+        await Task.yield()
+        return document
+    }
+
     func prepareShare(mode: DocumentExportMode) async throws -> URL {
         guard await saveForSharing() else { throw CocoaError(.fileWriteUnknown) }
         let sourceURL = item.url

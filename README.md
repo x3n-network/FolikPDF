@@ -43,6 +43,7 @@ Current development version: **1.0.8**, including [full-screen reading](docs/REL
 - Restore one or several PDFs from Recently Deleted with their folders, tags, favorites, bookmarks, and reading position; bulk permanent deletion requires confirmation
 - Rename, duplicate, favorite, and sort documents, or select several to organize, share, favorite, or remove together
 - Search filenames, folders, tags, and selectable PDF text across the library with a private disposable index, matching-page counts, highlighted excerpts, and expandable matching-page results
+- Export PDF pages as PNG or JPEG on-device, with a preview before sharing or saving to Files
 - Read PDFs with native PDFKit rendering
 - Resume each PDF at its last-viewed page and restore its continuous, single-page, or two-page layout, with a dismissible Continue Reading card
 - Browse page thumbnails and switch to Contents within the Pages panel
@@ -138,6 +139,10 @@ Choose **Add (+) → Compress PDF**, then Keep Resolution, Screen Optimized, or 
 ### Existing-PDF OCR
 
 Choose **Add (+) → Make PDF Searchable**. Folik adds an invisible text layer to scanned pages and saves a reviewed new copy. Pages already containing text or annotations are preserved and skipped; the preview reports the counts. OCR can make mistakes, and page destinations/outlines may change. Protected PDFs are not accepted. Input/output limits are 100 MB, 500 pages, and page dimensions up to 40 inches; raster recognition is limited to 3,500 pixels on the longest side. Original page graphics are retained on processed pages.
+
+### Export pages as images
+
+Choose **Export Pages as Images** from the reader’s **Export and share** menu, a library document’s **… → Tools** menu, or **Add & Tools**. Export the current page in the reader, enter a range such as `1-3, 5`, or export all pages. Choose PNG or JPEG and about 150 or 300 dpi. Large pages are scaled down, and you can export up to 200 pages at a time. Preview the first image and check the total size, then share the image files or save them to a folder in Files. For a locked PDF, open and unlock it in the reader first. Everything is rendered on-device; the original PDF is unchanged.
 
 ### Export PDF to Word
 

@@ -96,6 +96,8 @@ struct ReaderView: View {
     @State private var preparedExport: PreparedExport?
     @State private var showingShareOptions = false
     @State private var pendingExportMode: DocumentExportMode?
+    @State private var pendingImageExport: ReaderImageExport?
+    @State private var presentedImageExport: ReaderImageExport?
     @State private var pendingPreviewExport: URL?
     @State private var reviewRequiredAfterShare = false
     @State private var pageOrganizerPresented = false
@@ -301,6 +303,11 @@ struct ReaderView: View {
                 preparedExport = PreparedExport(url: url)
                 return
             }
+            if let pendingImageExport {
+                self.pendingImageExport = nil
+                presentedImageExport = pendingImageExport
+                return
+            }
             if pendingExportMode == nil { exportFocused = true }
             if let mode = pendingExportMode {
                 pendingExportMode = nil
@@ -335,6 +342,14 @@ struct ReaderView: View {
                             .accessibilityIdentifier("reader.share.flattened")
                         exportPreviewLink("Preview flattened copy", mode: .flattened)
                     }
+                    Section {
+                        Button(LibraryTool.exportImages.title, systemImage: LibraryTool.exportImages.icon) {
+                            pendingImageExport = ReaderImageExport(pageIndex: session.pageIndex)
+                            showingShareOptions = false
+                        }
+                        .frame(minHeight: 44)
+                        .accessibilityIdentifier("tools.exportImages")
+                    }
                 }
                 .task { session.noteFormEditing() }
                 .navigationTitle("Share PDF")
@@ -347,8 +362,11 @@ struct ReaderView: View {
             }
             .presentationDetents([.large])
         }
+        .sheet(item: $presentedImageExport, onDismiss: { exportFocused = true }) { request in
+            ImageExportView(session: session, currentPage: request.pageIndex)
+        }
         .sheet(item: $preparedExport, onDismiss: { exportFocused = true }) { export in
-            ActivityView(exportURL: export.url)
+            ActivityView(urls: [export.url], removeAfterSharing: true)
                 .ignoresSafeArea()
         }
         .fullScreenCover(isPresented: $pageOrganizerPresented) {
@@ -746,34 +764,34 @@ private extension [String] {
 }
 #endif
 
+private struct ReaderImageExport: Identifiable {
+    let id = UUID()
+    let pageIndex: Int
+}
+
 private struct PreparedExport: Identifiable {
     let id = UUID()
     let url: URL
 }
 
-private struct ActivityView: UIViewControllerRepresentable {
-    let exportURL: URL
+struct ActivityView: UIViewControllerRepresentable {
+    let urls: [URL]
+    var removeAfterSharing = false
 
     @MainActor
     final class Coordinator {
-        let url: URL
-        private var completed = false
-        init(url: URL) { self.url = url }
+        private var cleanupURL: URL?
+        init(cleanupURL: URL?) { self.cleanupURL = cleanupURL }
         func finish() {
-            guard !completed else { return }
-            completed = true
-            let url = url
-            Task.detached {
-                // Give receiving apps a grace period after the system reports completion.
-                try? await Task.sleep(for: .seconds(60))
-                DocumentExporter.removeExport(at: url)
-            }
+            guard let cleanupURL else { return }
+            self.cleanupURL = nil
+            DocumentExporter.removeExportAfterHandoff(at: cleanupURL)
         }
     }
 
-    func makeCoordinator() -> Coordinator { Coordinator(url: exportURL) }
+    func makeCoordinator() -> Coordinator { Coordinator(cleanupURL: removeAfterSharing ? urls.first : nil) }
     func makeUIViewController(context: Context) -> UIActivityViewController {
-        let controller = UIActivityViewController(activityItems: [exportURL], applicationActivities: nil)
+        let controller = UIActivityViewController(activityItems: urls, applicationActivities: nil)
         let coordinator = context.coordinator
         controller.completionWithItemsHandler = { _, _, _, _ in
             Task { @MainActor in coordinator.finish() }
