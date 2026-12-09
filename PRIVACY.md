@@ -36,7 +36,11 @@ PDF comparison extracts and normalizes selectable page text on-device, aligns ma
 
 ## Network access
 
-The current app does not require network access for its functionality. The optional **More from X3N** links in Settings open Apple’s App Store product pages through the system only when selected. Folik does not track link use or send document data with these links.
+Folik’s PDF tools work without network access. The optional **More from X3N** links in Settings open Apple’s App Store product pages through the system only when selected. Folik does not track link use or send document data with these links.
+
+## Optional tips
+
+**Support Folik** in Settings offers optional tips that unlock nothing. Apple’s StoreKit provides localized prices and presents Apple’s purchase confirmation sheet. The App Store may require network access for pricing or payment, and StoreKit handles delivery of outstanding transactions. Folik does not collect or store purchase information, receipts, or supporter status, and sends no document data as part of this flow.
 
 ## Diagnostics
 

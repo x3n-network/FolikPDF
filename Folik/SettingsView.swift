@@ -57,7 +57,7 @@ struct SettingsView: View {
                 Section {
                     VStack(spacing: 14) {
                         FolikWordmark()
-                        Text("A capable PDF workspace with no accounts, ads, subscriptions, or in-app purchases.")
+                        Text("A capable PDF workspace with no paywalls, ads, or accounts. Every tool is free.")
                             .font(.body)
                             .foregroundStyle(FolikTheme.mutedInk)
                             .multilineTextAlignment(.center)
@@ -275,6 +275,9 @@ private struct FolikHelpView: View {
 
             Section {
                 Text("Folik works locally and never uploads your documents. Keep an original copy of important PDFs while checking compatibility with the apps used by your recipients.")
+                    .font(.footnote)
+                    .foregroundStyle(FolikTheme.mutedInk)
+                Text("All PDF tools are free, with no paywalls. Optional tips in Settings support development and unlock nothing.")
                     .font(.footnote)
                     .foregroundStyle(FolikTheme.mutedInk)
             }
