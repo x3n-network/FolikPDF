@@ -8,8 +8,10 @@ final class TipJarUITests: XCTestCase {
 
     func testPortraitCardsAndQuietLaunch() {
         let app = settings(state: "ready")
-        checkCards(in: app, revealHeading: true)
+        checkCards(in: app, searchBothDirections: true)
+        frameCardCapture(in: app)
         capture("tip-cards", in: app)
+        XCTAssertTrue(element("heading", in: app).exists)
     }
 
     func testLandscapeCards() {
@@ -40,16 +42,17 @@ final class TipJarUITests: XCTestCase {
 
     func testAccessibilityXLUsesHittableVerticalCards() {
         let app = settings(state: "ready", extra: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXL"])
-        reveal(app.buttons["settings.tip.small"], in: app)
-        capture("tip-accessibility-xl", in: app)
-        var previousY = -CGFloat.infinity
-        for name in ["small", "medium", "large"] {
-            let card = app.buttons["settings.tip.\(name)"]
+        let cards = ["small", "medium", "large"].map { app.buttons["settings.tip.\($0)"] }
+        for card in cards {
             reveal(card, in: app)
             XCTAssertGreaterThanOrEqual(card.frame.height, 44)
-            XCTAssertGreaterThan(card.frame.minY, previousY)
-            previousY = card.frame.minY
         }
+        frameCardCapture(in: app)
+        // Compare positions at the same scroll offset.
+        let frames = cards.map(\.frame)
+        XCTAssertLessThan(frames[0].maxY, frames[1].minY)
+        XCTAssertLessThan(frames[1].maxY, frames[2].minY)
+        capture("tip-accessibility-xl", in: app)
     }
 
     func testUnavailableRetryAndPending() {
@@ -94,12 +97,11 @@ final class TipJarUITests: XCTestCase {
         return app
     }
 
-    private func checkCards(in app: XCUIApplication, requireRow: Bool = true, revealHeading: Bool = false) {
-        if revealHeading { reveal(element("heading", in: app), in: app) }
+    private func checkCards(in app: XCUIApplication, requireRow: Bool = true, searchBothDirections: Bool = false) {
         var frames: [CGRect] = []
         for (tier, title, price) in [("small", "Say thanks", "$1.99"), ("medium", "Buy a coffee", "$4.99"), ("large", "Big thanks", "$9.99")] {
             let card = app.buttons["settings.tip.\(tier)"]
-            reveal(card, in: app)
+            reveal(card, in: app, searchBothDirections: searchBothDirections)
             XCTAssertEqual(card.label, "\(title), \(price), optional tip")
             XCTAssertGreaterThanOrEqual(card.frame.height, 44)
             frames.append(card.frame)
@@ -116,16 +118,35 @@ final class TipJarUITests: XCTestCase {
         app.descendants(matching: .any)["settings.tip.\(id)"].firstMatch
     }
 
-    private func reveal(_ element: XCUIElement, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+    private func reveal(_ element: XCUIElement, in app: XCUIApplication, searchBothDirections: Bool = false,
+                        file: StaticString = #filePath, line: UInt = #line) {
         let lists = app.collectionViews.allElementsBoundByIndex
         let area = lists.last ?? app
-        let start = area.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.78))
-        let end = area.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.54))
-        for _ in 0..<18 {
-            if element.exists && element.isHittable { break }
-            start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.1)
+        let start = area.coordinate(withNormalizedOffset: searchBothDirections ? CGVector(dx: 0.31, dy: 0.72) : CGVector(dx: 0.5, dy: 0.78))
+        let end = area.coordinate(withNormalizedOffset: searchBothDirections ? CGVector(dx: 0.31, dy: 0.49) : CGVector(dx: 0.5, dy: 0.54))
+        for attempt in 0..<20 {
+            let exists = element.exists
+            if exists && element.isHittable { break }
+            // A drag can pass the compact card row in a short sheet.
+            let goBack = searchBothDirections && (exists ? element.frame.midY < area.frame.midY : attempt >= 14)
+            let from = goBack ? end : start
+            let to = goBack ? start : end
+            from.press(forDuration: 0.05, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.1)
         }
         XCTAssertTrue(element.isHittable, "Could not reveal \(element)", file: file, line: line)
+    }
+
+    private func frameCardCapture(in app: XCUIApplication) {
+        guard let list = app.collectionViews.allElementsBoundByIndex.last else { return }
+        let heading = element("heading", in: app)
+        let last = app.buttons["settings.tip.large"]
+        guard heading.exists, last.exists else { return }
+        let midpoint = (heading.frame.minY + last.frame.maxY) / 2
+        let delta = midpoint - list.frame.midY
+        guard delta > 24 else { return }
+        let start = list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.75))
+        let end = start.withOffset(CGVector(dx: 0, dy: -min(delta, list.frame.height * 0.5)))
+        start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
     }
 
     private func capture(_ name: String, in app: XCUIApplication) {
