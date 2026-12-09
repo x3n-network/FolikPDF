@@ -36,9 +36,16 @@ final class AdaptiveReaderUITests: XCTestCase {
         next.tap()
         XCTAssertEqual(pageStatus.label, "Page 2 of 2")
         let originalFrame = pdf.frame
-        let fullScreen = app.buttons["reader.enterFullScreen"]
-        XCTAssertTrue(fullScreen.isHittable, "The reader must offer a way to hide both bars.")
-        fullScreen.tap()
+        let directFullScreen = app.buttons["reader.enterFullScreen"]
+        if directFullScreen.isHittable {
+            directFullScreen.tap()
+        } else {
+            app.buttons["More"].tap()
+            let fullScreen = app.collectionViews.buttons["Full Screen"]
+            XCTAssertTrue(fullScreen.waitForExistence(timeout: 5))
+            XCTAssertTrue(fullScreen.isHittable)
+            fullScreen.tap()
+        }
 
         let showControls = app.buttons["reader.exitFullScreen"]
         XCTAssertTrue(showControls.waitForExistence(timeout: 5))

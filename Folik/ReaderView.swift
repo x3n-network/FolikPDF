@@ -30,15 +30,17 @@ enum ReaderPanel: String, Identifiable {
     }
 }
 
-private struct ReaderTaskToolbar<Actions: View, Secondary: View>: ViewModifier {
+private struct ReaderTaskToolbar<Actions: View, Secondary: View, FullScreen: View>: ViewModifier {
     let actions: Actions
     let secondary: Secondary
+    let fullScreen: FullScreen
 
     func body(content: Content) -> some View {
         if #available(iOS 27.1, *) {
-            content.modifier(ReaderAxisTaskToolbar(actions: actions, secondary: secondary))
+            content.modifier(ReaderAxisTaskToolbar(actions: actions, secondary: secondary, fullScreen: fullScreen))
         } else {
             content.toolbar {
+                ToolbarItem(placement: .topBarTrailing) { fullScreen }
                 ToolbarItemGroup(placement: .bottomBar) { actions }
                 ToolbarItemGroup(placement: .bottomBar) { secondary }
             }
@@ -47,19 +49,24 @@ private struct ReaderTaskToolbar<Actions: View, Secondary: View>: ViewModifier {
 }
 
 @available(iOS 27.1, *)
-private struct ReaderAxisTaskToolbar<Actions: View, Secondary: View>: ViewModifier {
+private struct ReaderAxisTaskToolbar<Actions: View, Secondary: View, FullScreen: View>: ViewModifier {
     @Environment(\.toolbarVerticalEdge) private var verticalEdge
     let actions: Actions
     let secondary: Secondary
+    let fullScreen: FullScreen
 
     func body(content: Content) -> some View {
         // A shorter bottom-bar group still sits at the bottom of a vertical
-        // rail. Use semantic primary actions only in the actual side layout.
+        // rail. Keep secondary actions in overflow so they clear page navigation.
         content.toolbar {
             if verticalEdge != nil {
                 ToolbarItemGroup(placement: .primaryAction) { actions }
-                ToolbarOverflowMenu { secondary }
+                ToolbarOverflowMenu {
+                    secondary
+                    fullScreen
+                }
             } else {
+                ToolbarItem(placement: .topBarTrailing) { fullScreen }
                 ToolbarItemGroup(placement: .bottomBar) { actions }
                 ToolbarItemGroup(placement: .bottomBar) { secondary }
             }
@@ -220,7 +227,15 @@ struct ReaderView: View {
         }
         .modifier(ReaderTaskToolbar(
             actions: Group { if !isFullScreen { readerTaskActions } },
-            secondary: Group { if !isFullScreen { secondaryReaderActions } }
+            secondary: Group { if !isFullScreen { secondaryReaderActions } },
+            fullScreen: Group {
+                if canReadFullScreen && !isFullScreen {
+                    Button("Full Screen", systemImage: "arrow.up.left.and.arrow.down.right") {
+                        fullScreenRequested = true
+                    }
+                    .accessibilityIdentifier("reader.enterFullScreen")
+                }
+            }
         ))
         .toolbarVisibility(isFullScreen ? .hidden : .automatic, for: .navigationBar, .bottomBar)
         .safeAreaInset(edge: .top, spacing: 0) {
@@ -566,12 +581,6 @@ struct ReaderView: View {
             }
         }
         ToolbarItemGroup(placement: .topBarTrailing) {
-            if canReadFullScreen {
-                Button("Full Screen", systemImage: "arrow.up.left.and.arrow.down.right") {
-                    fullScreenRequested = true
-                }
-                .accessibilityIdentifier("reader.enterFullScreen")
-            }
             if isExporting {
                 Button(cancellingExport ? "Stopping…" : "Cancel Export") {
                     cancellingExport = true
