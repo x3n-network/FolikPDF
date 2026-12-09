@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		F013000330485EF400BD9CCB /* Folik.storekit in Resources */ = {isa = PBXBuildFile; fileRef = F013000230485EF400BD9CCB /* Folik.storekit */; };
 		A10300010000000000000001 /* ShareExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = A10300030000000000000003 /* ShareExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
@@ -49,11 +50,22 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		F013000230485EF400BD9CCB /* Folik.storekit */ = {isa = PBXFileReference; lastKnownFileType = text; name = Folik.storekit; path = Folik/Folik.storekit; sourceTree = SOURCE_ROOT; };
 		A10300030000000000000003 /* ShareExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = ShareExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		C9AE011F30485EF400BD9CCB /* Folik.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Folik.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		F011000230485EF400BD9CCB /* FolikTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = FolikTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		F012000230485EF400BD9CCB /* FolikUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = FolikUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+		F013000130485EF400BD9CCB /* Exceptions for "Folik" folder in "Folik" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Folik.storekit,
+			);
+			target = C9AE011E30485EF400BD9CCB /* Folik */;
+		};
+/* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		A10300040000000000000004 /* Shared */ = {
@@ -68,6 +80,9 @@
 		};
 		C9AE012130485EF400BD9CCB /* Folik */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				F013000130485EF400BD9CCB /* Exceptions for "Folik" folder in "Folik" target */,
+			);
 			path = Folik;
 			sourceTree = "<group>";
 		};
@@ -123,6 +138,7 @@
 				A10300050000000000000005 /* ShareExtension */,
 				F011000330485EF400BD9CCB /* FolikTests */,
 				F012000330485EF400BD9CCB /* FolikUITests */,
+				F013000230485EF400BD9CCB /* Folik.storekit */,
 				C9AE012030485EF400BD9CCB /* Products */,
 			);
 			sourceTree = "<group>";
@@ -302,6 +318,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				F013000330485EF400BD9CCB /* Folik.storekit in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

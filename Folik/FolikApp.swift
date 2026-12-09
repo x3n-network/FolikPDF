@@ -16,6 +16,7 @@ struct FolikApp: App {
             }
         }
         #endif
+        TipStore.shared.startListening()
         Task.detached(priority: .utility) { DocumentExporter.cleanupExpired() }
     }
 

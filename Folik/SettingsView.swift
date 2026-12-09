@@ -175,6 +175,10 @@ struct SettingsView: View {
                 }
 
                 Section {
+                    SupportFolikView(store: TipStore.shared)
+                }
+
+                Section {
                     appStoreLink(
                         "Kelvik", detail: "Maintenance logbook for vehicles, boats and equipment",
                         slug: "kelvik", appID: "6769584519"
