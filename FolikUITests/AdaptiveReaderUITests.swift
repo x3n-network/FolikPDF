@@ -9,6 +9,64 @@ final class AdaptiveReaderUITests: XCTestCase {
         XCUIDevice.shared.orientation = .portrait
     }
 
+    func testLandscapeFullScreenReclaimsPDFSpaceAndRestoresControls() {
+        verifyFullScreen(orientation: .landscapeLeft)
+    }
+
+    func testPortraitFullScreenReclaimsPDFSpaceAndRestoresControls() {
+        verifyFullScreen(orientation: .portrait)
+    }
+
+    private func verifyFullScreen(orientation: UIDeviceOrientation) {
+        XCUIDevice.shared.orientation = orientation
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-test-fixture", "--open-first-document"]
+        app.launch()
+        let window = app.windows.firstMatch
+        let expectedOrientation = NSPredicate { _, _ in
+            let frame = window.frame
+            return orientation.isLandscape ? frame.width > frame.height : frame.height > frame.width
+        }
+        wait(for: [XCTNSPredicateExpectation(predicate: expectedOrientation, object: nil)], timeout: 8)
+        let pdf = app.descendants(matching: .any)["reader.pdf"]
+        let next = app.buttons["reader.nextPage"]
+        let pageStatus = app.staticTexts["reader.pageStatus"]
+        XCTAssertTrue(pdf.waitForExistence(timeout: 8))
+        XCTAssertTrue(next.waitForExistence(timeout: 5))
+        next.tap()
+        XCTAssertEqual(pageStatus.label, "Page 2 of 2")
+        let originalFrame = pdf.frame
+        let fullScreen = app.buttons["reader.enterFullScreen"]
+        XCTAssertTrue(fullScreen.isHittable, "The reader must offer a way to hide both bars.")
+        fullScreen.tap()
+
+        let showControls = app.buttons["reader.exitFullScreen"]
+        XCTAssertTrue(showControls.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["reader.fill"].exists)
+        XCTAssertFalse(app.buttons["reader.export"].exists)
+        XCTAssertFalse(pageStatus.exists)
+        let expandedPDF = NSPredicate { _, _ in
+            let frame = pdf.frame
+            return frame.height > originalFrame.height + 44 || frame.width > originalFrame.width + 44
+        }
+        wait(for: [XCTNSPredicateExpectation(predicate: expandedPDF, object: nil)], timeout: 5)
+        XCTAssertTrue(showControls.isHittable)
+        XCTAssertTrue(window.frame.contains(showControls.frame))
+        XCTAssertGreaterThanOrEqual(showControls.frame.width, 44)
+        XCTAssertGreaterThanOrEqual(showControls.frame.height, 44)
+        let capture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        capture.name = orientation.isLandscape ? "Landscape-Full-Screen-PDF" : "Portrait-Full-Screen-PDF"
+        capture.lifetime = .keepAlways
+        add(capture)
+
+        showControls.tap()
+        XCTAssertTrue(pageStatus.waitForExistence(timeout: 5))
+        XCTAssertEqual(pageStatus.label, "Page 2 of 2")
+        XCTAssertTrue(app.buttons["reader.fill"].isHittable)
+        XCTAssertTrue(app.buttons["reader.export"].isHittable)
+        XCTAssertTrue(app.buttons["reader.previousPage"].isHittable)
+    }
+
     func testAccessibilitySizeKeepsToolsInReachableSheet() {
         XCUIDevice.shared.orientation = .landscapeLeft
         let app = XCUIApplication()

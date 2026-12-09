@@ -88,6 +88,7 @@ struct ReaderView: View {
     @AccessibilityFocusState private var exportFocused: Bool
     @State private var leaving = false
     @State private var presentedPanel: ReaderPanel?
+    @State private var fullScreenRequested = false
     @State private var passwordPromptPresented = false
     @State private var isExporting = false
     @State private var exportTask: Task<Void, Never>?
@@ -110,6 +111,19 @@ struct ReaderView: View {
     @State private var testWidth: CGFloat = 951
     #endif
 
+    private var showsScanSuggestions: Bool {
+        showScanActions && !scanActionsDismissed && !session.isLocked && !session.isPreparingDocument
+    }
+
+    private var canReadFullScreen: Bool {
+        session.document != nil && !session.isPreparingDocument && !session.isLocked &&
+        presentedPanel == nil && finishForm == nil && !showsScanSuggestions &&
+        session.formMode != .build && !session.isDrawingEnabled &&
+        !session.isAnnotationEditingEnabled && !session.isPlacementActive &&
+        !session.isModified && !session.isSaving && !session.saveFailed && !isExporting && !leaving
+    }
+
+    private var isFullScreen: Bool { fullScreenRequested && canReadFullScreen }
     private var usesCompanion: Bool { viewportWidth >= 620 && !dynamicTypeSize.isAccessibilitySize }
     private var companionWidth: CGFloat {
         min(420, max(280, viewportWidth * (session.formMode == .build && presentedPanel == .forms ? 0.42 : 0.34)))
@@ -157,6 +171,21 @@ struct ReaderView: View {
                 .transition(.move(edge: .trailing))
             }
         }
+        .overlay(alignment: .topTrailing) {
+            if isFullScreen {
+                Button { fullScreenRequested = false } label: {
+                    Image(systemName: "arrow.down.right.and.arrow.up.left")
+                        .font(.body.weight(.semibold))
+                        .frame(width: 44, height: 44)
+                        .background(.regularMaterial, in: Circle())
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(FolikTheme.ink)
+                .accessibilityLabel("Show reading controls")
+                .accessibilityIdentifier("reader.exitFullScreen")
+                .padding(8)
+            }
+        }
         .animation(reduceMotion || dynamicTypeSize.isAccessibilitySize ? nil : .easeOut(duration: 0.18), value: presentedPanel)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { viewportWidth = $0 }
         #if DEBUG
@@ -184,16 +213,25 @@ struct ReaderView: View {
         .navigationTitle(session.item.displayName)
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(finishForm != nil || session.isModified || session.saveFailed || session.isSaving || leaving)
-        .toolbar { readerToolbar }
-        .modifier(ReaderTaskToolbar(actions: readerTaskActions, secondary: secondaryReaderActions))
+        .toolbar {
+            if !isFullScreen { readerToolbar }
+        }
+        .modifier(ReaderTaskToolbar(
+            actions: Group { if !isFullScreen { readerTaskActions } },
+            secondary: Group { if !isFullScreen { secondaryReaderActions } }
+        ))
+        .toolbarVisibility(isFullScreen ? .hidden : .automatic, for: .navigationBar, .bottomBar)
         .safeAreaInset(edge: .top, spacing: 0) {
-            if showScanActions && !scanActionsDismissed && !session.isLocked && !session.isPreparingDocument {
-                scanNextActions
-            }
+            if showsScanSuggestions { scanNextActions }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            ReaderBottomChrome(session: session, presentedPanel: $presentedPanel)
-                .disabled(isExporting || session.isPreparingDocument)
+            if !isFullScreen {
+                ReaderBottomChrome(session: session, presentedPanel: $presentedPanel)
+                    .disabled(isExporting || session.isPreparingDocument)
+            }
+        }
+        .onChange(of: canReadFullScreen) { _, canRead in
+            if !canRead { fullScreenRequested = false }
         }
         .sheet(item: compactPanelBinding, onDismiss: presentPendingPageOrganizer) { panel in
             NavigationStack {
@@ -510,6 +548,12 @@ struct ReaderView: View {
             }
         }
         ToolbarItemGroup(placement: .topBarTrailing) {
+            if canReadFullScreen {
+                Button("Full Screen", systemImage: "arrow.up.left.and.arrow.down.right") {
+                    fullScreenRequested = true
+                }
+                .accessibilityIdentifier("reader.enterFullScreen")
+            }
             if isExporting {
                 Button(cancellingExport ? "Stopping…" : "Cancel Export") {
                     cancellingExport = true
