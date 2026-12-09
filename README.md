@@ -16,7 +16,7 @@ Folik is a native, local-first PDF reader and workspace for iPhone and iPad. It 
 
 The updated library in **Folik 1.0.2**. Browse in a list or grid, resume reading, merge selected PDFs, and recover removed documents from Recently Deleted.
 
-Current development version: **1.0.6**, including the adaptive Duo reader workspace and [offline PDF-to-Word export](docs/PDF_WORD_EXPORT.md). See the [1.0.4 release notes](docs/RELEASE_NOTES_1.0.4.md) and [performance measurements](docs/PERFORMANCE_1.0.4.md) for the earlier usability and performance work.
+Current development version: **1.0.8**, including [full-screen reading](docs/RELEASE_NOTES_1.0.8.md). Folik also includes the adaptive Duo reader workspace and [offline PDF-to-Word export](docs/PDF_WORD_EXPORT.md). See the [1.0.4 release notes](docs/RELEASE_NOTES_1.0.4.md) and [performance measurements](docs/PERFORMANCE_1.0.4.md) for earlier usability and performance work.
 
 ## Current capabilities
 
