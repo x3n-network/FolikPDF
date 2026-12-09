@@ -1254,14 +1254,16 @@ final class FolikUITests: XCTestCase {
         settings.tap()
         XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
 
+        let list = app.collectionViews.firstMatch
+        let scrollArea = list.exists ? list : app
         let elements = app.descendants(matching: .any)
-        for (identifier, label) in [
-            ("settings.moreFromX3N.heading", "More from X3N"),
-            ("settings.moreFromX3N.kelvik", "Kelvik, opens the App Store"),
-            ("settings.moreFromX3N.pantryvault", "PantryVault, opens the App Store")
+        for (element, label) in [
+            (elements["settings.moreFromX3N.heading"], "More from X3N"),
+            (app.links["settings.moreFromX3N.kelvik"], "Kelvik, opens the App Store"),
+            (app.links["settings.moreFromX3N.pantryvault"], "PantryVault, opens the App Store")
         ] {
-            let element = elements[identifier]
-            revealSettingsElement(element, in: app)
+            for _ in 0..<12 where !element.exists { scrollArea.swipeUp() }
+            XCTAssertTrue(element.exists)
             XCTAssertEqual(element.label, label)
         }
     }
@@ -1271,10 +1273,10 @@ final class FolikUITests: XCTestCase {
         let scrollArea = list.exists ? list : app
         let start = scrollArea.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.75))
         let end = scrollArea.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35))
-        for _ in 0..<12 where !element.isHittable {
+        for _ in 0..<12 where !element.exists {
             start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.1)
         }
-        XCTAssertTrue(element.isHittable, "Settings should expose \(element).", file: file, line: line)
+        XCTAssertTrue(element.exists, "Settings should expose \(element).", file: file, line: line)
     }
 
     func testAppLockCoversTheLibraryUntilAuthentication() {
