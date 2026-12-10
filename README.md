@@ -6,7 +6,7 @@ Folik is a free, open-source, local-first PDF reader and workspace for iPhone an
 
 **Every PDF tool is free. No paywalls or subscriptions.**
 
-**App Store version:** 1.0.7 · **Version 1.0.8** has been submitted for App Review and is not released yet.
+**App Store version:** 1.0.7 · **Version 1.0.8** has been approved and will be released soon.
 
 [Visit the Folik website](https://x3n.network/opensource/folik/)
 
