@@ -19,12 +19,7 @@ struct SupportFolikView: View {
         VStack(alignment: .leading, spacing: 16) {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 10) {
-                    Image(systemName: "heart.fill")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.white)
-                        .frame(width: 32, height: 32)
-                        .background(TipArtwork.gradient, in: Circle())
-                        .accessibilityHidden(true)
+                    TipArtwork.icon(.small, size: 32)
                     Text("Support Folik")
                         .font(.headline)
                         .accessibilityAddTraits(.isHeader)
@@ -190,13 +185,10 @@ private struct TipCard: View {
 
     private var icon: some View {
         ZStack {
-            Image(systemName: tier.symbol)
-                .font(.system(size: iconBase + tier.emphasis, weight: tier.weight))
-                .foregroundStyle(FolikTheme.cobalt)
+            TipArtwork.icon(tier, size: min(iconBase + 10, 46))
                 .opacity(isPurchasing ? 0 : 1)
             if isPurchasing { ProgressView() }
         }
-        .frame(minWidth: iconBase + 10, minHeight: iconBase + 10)
     }
 
     private var labels: some View {
@@ -231,27 +223,11 @@ private extension TipTier {
         }
     }
 
-    var symbol: String {
+    var artwork: ImageResource {
         switch self {
-        case .small: "heart"
-        case .medium: "cup.and.saucer.fill"
-        case .large: "sparkles"
-        }
-    }
-
-    var weight: Font.Weight {
-        switch self {
-        case .small: .medium
-        case .medium: .semibold
-        case .large: .bold
-        }
-    }
-
-    var emphasis: CGFloat {
-        switch self {
-        case .small: 0
-        case .medium: 3
-        case .large: 6
+        case .small: .tipHeart
+        case .medium: .tipCoffee
+        case .large: .tipSparkles
         }
     }
 }
@@ -280,8 +256,14 @@ private struct TipActionStyle: ButtonStyle {
 }
 
 private enum TipArtwork {
-    static let gradient = LinearGradient(colors: [FolikTheme.cobalt, FolikTheme.cobaltPressed],
-                                         startPoint: .topLeading, endPoint: .bottomTrailing)
+    static func icon(_ tier: TipTier, size: CGFloat) -> some View {
+        Image(tier.artwork)
+            .resizable()
+            .scaledToFit()
+            .frame(width: size, height: size)
+            .accessibilityIdentifier("settings.tip.art.\(tier.rawValue)")
+            .accessibilityHidden(true)
+    }
 
     static func surface(contrast: ColorSchemeContrast) -> some View {
         let shape = RoundedRectangle(cornerRadius: 17)
@@ -381,9 +363,7 @@ private struct TipHeartMoment: View {
     }
 
     private var heart: some View {
-        Image(systemName: "heart.fill")
-            .font(.system(size: 47, weight: .semibold))
-            .foregroundStyle(TipArtwork.gradient)
+        TipArtwork.icon(.small, size: 60)
     }
 
     private func burst(at progress: Double) -> some View {
