@@ -31,7 +31,8 @@ final class ImageExportUITests: XCTestCase {
         let again = app.buttons["exportImages.again"]
         bringIntoView(again, in: app)
         again.tap()
-        XCUIDevice.shared.orientation = .landscapeLeft
+        let portraitOnly = ProcessInfo.processInfo.environment["FOLIK_UI_PORTRAIT_ONLY"] == "1"
+        if !portraitOnly { XCUIDevice.shared.orientation = .landscapeLeft }
         let scope = app.buttons["exportImages.scope"]
         XCTAssertTrue(scope.waitForExistence(timeout: 5))
         bringIntoView(scope, in: app)
@@ -39,7 +40,7 @@ final class ImageExportUITests: XCTestCase {
         app.buttons["All pages"].tap()
         waitUntilEnabled(run)
         run.tap()
-        checkPreview(app, prefix: "2 images,", capture: "All pages - landscape")
+        checkPreview(app, prefix: "2 images,", capture: portraitOnly ? "All pages - portrait" : "All pages - landscape")
     }
 
     @MainActor

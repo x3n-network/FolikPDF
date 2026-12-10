@@ -14,6 +14,16 @@ final class TipJarUITests: XCTestCase {
         XCTAssertTrue(element("heading", in: app).exists)
     }
 
+    func testDarkCards() {
+        let appearance = XCUIDevice.shared.appearance
+        defer { XCUIDevice.shared.appearance = appearance }
+        XCUIDevice.shared.appearance = .dark
+        let app = settings(state: "ready")
+        checkCards(in: app, searchBothDirections: true)
+        frameCardCapture(in: app)
+        capture("tip-cards-dark", in: app)
+    }
+
     func testLandscapeCards() {
         defer { XCUIDevice.shared.orientation = .portrait }
         let app = settings(state: "ready", orientation: .landscapeLeft)
@@ -21,9 +31,12 @@ final class TipJarUITests: XCTestCase {
     }
 
     func testThankYouAndDone() {
-        let app = settings(state: "thankYou")
+        let app = settings(state: "ready")
+        let medium = app.buttons["settings.tip.medium"]
+        reveal(medium, in: app, searchBothDirections: true)
+        medium.tap()
         let thankYou = element("thankYou", in: app)
-        reveal(thankYou, in: app)
+        reveal(thankYou, in: app, searchBothDirections: true)
         XCTAssertTrue(thankYou.label.contains("Thank you!"))
         let done = app.buttons["settings.tip.done"]
         reveal(done, in: app)
@@ -34,7 +47,7 @@ final class TipJarUITests: XCTestCase {
 
     func testReduceMotion() {
         let app = settings(state: "thankYou", extra: ["--ui-test-reduce-motion", "--ui-test-tip-freeze=0.3"])
-        reveal(app.buttons["settings.tip.done"], in: app)
+        reveal(app.buttons["settings.tip.done"], in: app, searchBothDirections: true)
         XCTAssertTrue(element("thankYou", in: app).exists)
         XCTAssertFalse(element("particles", in: app).exists)
         capture("thanks-reduce-motion", in: app)
@@ -47,7 +60,7 @@ final class TipJarUITests: XCTestCase {
         for (index, offer) in offers.enumerated() {
             let (tier, title, price) = offer
             let card = cards[index]
-            reveal(card, in: app)
+            reveal(card, in: app, searchBothDirections: true)
             // The title and pill share one button and one accessibility activation target.
             XCTAssertEqual(card.label, "\(title), \(price), optional tip")
             XCTAssertGreaterThanOrEqual(card.frame.height, 44)
@@ -83,10 +96,26 @@ final class TipJarUITests: XCTestCase {
     }
 
     func testCaptureFrozenThankYouFrames() {
-        for (index, progress) in ["0.0", "0.15", "0.3", "0.5", "0.75", "1.0"].enumerated() {
-            let app = settings(state: "thankYou", extra: ["--ui-test-tip-freeze=\(progress)"])
-            reveal(app.buttons["settings.tip.done"], in: app)
-            capture("thanks-frame-\(index + 1)", in: app)
+        captureFrames(["0.0", "0.09", "0.23", "0.41", "0.64", "1.0"], prefix: "thanks-frame", tier: "small")
+    }
+
+    func testCaptureDarkThankYouFrames() {
+        let appearance = XCUIDevice.shared.appearance
+        defer { XCUIDevice.shared.appearance = appearance }
+        XCUIDevice.shared.appearance = .dark
+        captureFrames(["0.09", "0.23", "0.41", "1.0"], prefix: "thanks-dark-frame", tier: "large")
+    }
+
+    private func captureFrames(_ progressValues: [String], prefix: String, tier: String) {
+        for (index, progress) in progressValues.enumerated() {
+            let app = settings(state: "thankYou", extra: ["--ui-test-tip-freeze=\(progress)", "--ui-test-tip-tier=\(tier)"])
+            let done = app.buttons["settings.tip.done"]
+            reveal(done, in: app, searchBothDirections: true)
+            capture("\(prefix)-\(index + 1)", in: app)
+            if progress == "0.23" {
+                done.tap()
+                XCTAssertTrue(app.buttons["settings.tip.medium"].waitForExistence(timeout: 5))
+            }
             app.terminate()
         }
     }
@@ -117,6 +146,8 @@ final class TipJarUITests: XCTestCase {
             let card = app.buttons["settings.tip.\(tier)"]
             reveal(card, in: app, searchBothDirections: searchBothDirections)
             XCTAssertEqual(card.label, "\(title), \(price), optional tip")
+            XCTAssertEqual(card.value as? String, ["small": "Small Tip", "medium": "Medium Tip", "large": "Large Tip"][tier])
+            XCTAssertFalse(element("art.\(tier)", in: app).exists)
             XCTAssertGreaterThanOrEqual(card.frame.height, 44)
             frames.append(card.frame)
         }
