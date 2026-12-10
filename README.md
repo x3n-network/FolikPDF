@@ -6,23 +6,39 @@ Folik is a free, open-source, local-first PDF reader and workspace for iPhone an
 
 **Every PDF tool is free. No paywalls or subscriptions.**
 
+**App Store version:** 1.0.7 · **Version 1.0.8** has been submitted for App Review and is not released yet.
+
 [Visit the Folik website](https://x3n.network/opensource/folik/)
 
 ---
 
 <p align="center">
-  <img src="docs/screenshots/folik-library-1.0.2.jpg" width="320" alt="Folik 1.0.2 on iPhone: a private PDF library with Continue Reading, favorites, folders, and document previews." />
+  <img src="docs/screenshots/folik-1.0.8-01-library.jpg" width="250" alt="Folik on iPhone showing PDFs in the library’s list view." />
+  <img src="docs/screenshots/folik-1.0.8-02-read.jpg" width="250" alt="Folik’s iPhone reader displaying an open PDF in Read mode." />
+  <img src="docs/screenshots/folik-1.0.8-03-fill.jpg" width="250" alt="Filling in an editable PDF form in Folik on iPhone." />
+</p>
+<p align="center">
+  <img src="docs/screenshots/folik-1.0.8-04-sign.jpg" width="250" alt="The Folik signing workflow for adding a signature to a PDF on iPhone." />
+  <img src="docs/screenshots/folik-1.0.8-05-redact.jpg" width="250" alt="The Folik redaction tool for marking sensitive content in a PDF on iPhone." />
+  <img src="docs/screenshots/folik-1.0.8-06-grid.jpg" width="250" alt="PDF cover thumbnails arranged in Folik’s library grid on iPhone." />
 </p>
 
-The updated library in **Folik 1.0.2**. Browse in a list or grid, resume reading, merge selected PDFs, and recover removed documents from Recently Deleted.
+Screenshots show Folik 1.0.8 on iPhone: the library list, reading, form filling, signing, redaction, and the library grid.
 
-Current development version: **1.0.8**, including [full-screen reading](docs/RELEASE_NOTES_1.0.8.md). Folik also includes the adaptive Duo reader workspace and [offline PDF-to-Word export](docs/PDF_WORD_EXPORT.md). See the [1.0.4 release notes](docs/RELEASE_NOTES_1.0.4.md) and [performance measurements](docs/PERFORMANCE_1.0.4.md) for earlier usability and performance work.
+## What's new
+
+- [1.0.8](docs/RELEASE_NOTES_1.0.8.md) (submitted for App Review): Full-screen reading (tap the page to hide or show the bars), PNG/JPEG page export, **More from X3N** in Settings, and optional **Support Folik** tips.
+- [1.0.7](docs/RELEASE_NOTES_1.0.7.md): Library updates from the Folik folder in Files, **Refresh Library** and **Import PDFs** in Shortcuts, and batch **Organize** with **Undo**.
+- [1.0.6](docs/PDF_WORD_EXPORT.md): Offline PDF-to-Word export.
+- [1.0.5](docs/DUO_READER.md): Read / Fill / Build workspace and adaptive Duo reader layout.
+- [1.0.4](docs/RELEASE_NOTES_1.0.4.md): Clearer sharing and faster library refreshes and reader setup; see the [performance measurements](docs/PERFORMANCE_1.0.4.md).
 
 ## Current capabilities
 
 - Try an optional local sample form from the empty library or Add tools to practice filling, signing, and sharing
 
 - Import one or more PDFs from Files
+- Keep the library up to date with the local Folik folder in Files, or use **Import PDFs** and **Refresh Library** in Shortcuts
 - Use **Add to Folik** from the system share sheet in Files, Mail, Safari, and other apps to privately queue up to 20 PDFs for the local library
 - Drag PDFs from Files or another app into the Folik library on iPad, with file-backed transfer and visible drop feedback
 - Make existing scanned PDFs searchable with on-device OCR, progress, cancellation, and review before saving a new copy
@@ -42,9 +58,12 @@ Current development version: **1.0.8**, including [full-screen reading](docs/REL
 - Combine 2–20 selected library PDFs, review the merged result, and save a new copy
 - Restore one or several PDFs from Recently Deleted with their folders, tags, favorites, bookmarks, and reading position; bulk permanent deletion requires confirmation
 - Rename, duplicate, favorite, and sort documents, or select several to organize, share, favorite, or remove together
+- Use batch **Organize** to change folders or add tags, with **Undo** to restore the previous labels
 - Search filenames, folders, tags, and selectable PDF text across the library with a private disposable index, matching-page counts, highlighted excerpts, and expandable matching-page results
 - Export PDF pages as PNG or JPEG on-device, with a preview before sharing or saving to Files
-- Read PDFs with native PDFKit rendering, and tap the page to hide or show the bars in reading mode
+- Export a PDF to Word (DOCX) on-device
+- Switch between **Read**, **Fill**, and **Build** to read a PDF, fill its fields, or build a form
+- Read PDFs full-screen with native PDFKit rendering, and tap the page to hide or show the bars in reading mode
 - Resume each PDF at its last-viewed page and restore its continuous, single-page, or two-page layout, with a dismissible Continue Reading card
 - Browse page thumbnails and switch to Contents within the Pages panel
 - Bookmark important pages locally and filter the Pages panel to return to them quickly
@@ -67,8 +86,10 @@ Current development version: **1.0.8**, including [full-screen reading](docs/REL
 - Open different PDFs in dedicated iPad windows for Split View and Stage Manager workflows
 - Support Dynamic Type, VoiceOver labels, light mode, and dark mode
 - Open Folik settings for the [Folik open-source project website](https://www.x3n.network/opensource/folik/), X3N website, team feedback email, privacy details, version, and Apple Standard EULA
+- Leave an optional consumable tip in **Settings → Support Folik**; tips unlock nothing, and every tool stays free
+- Find links to other apps in **Settings → More from X3N**
 
-Folik is at the beginning of its development. Keep an original copy of important documents while editing behavior is hardened against a broad compatibility corpus.
+Folik is actively developed. Keep an original copy of important documents while PDF editing compatibility continues to improve.
 
 ### Form compatibility
 
@@ -120,7 +141,7 @@ Choose **Add (+) → Batch to PDF** for up to 20 files and 100 MB total. Add PDF
 
 ### Manage the Folik folder in Files
 
-On iPad, PDFs stored directly in **Files → On My iPad → Folik** are the same files shown in the Folik library. Add, replace, rename, or remove them there and the library updates while Folik is active or when you return to it. Deletions made in Files are handled by Files, not by Folik’s Recently Deleted.
+On iPhone and iPad, PDFs stored directly in the **Folik** folder in Files (under **On My iPhone** or **On My iPad**) are the same files shown in the Folik library. Add, replace, rename, or remove them there and the library updates while Folik is active or when you return to it. Deletions made in Files are handled by Files, not by Folik’s Recently Deleted.
 
 For an immediate check, choose **Library Actions (•••) → Refresh Library**. If you copy PDFs with Shortcuts, add Folik’s **Refresh Library** after the last file operation. Or pass PDFs directly to **Import PDFs**, which adds copies to the library and returns the number imported. It accepts up to 20 readable PDFs totaling 100 MB per action and leaves originals unchanged. Neither action mirrors a separate source folder or syncs across devices. For examples, open **Settings → Automation → Library Shortcuts**.
 
@@ -128,7 +149,7 @@ For an immediate check, choose **Library Actions (•••) → Refresh Library
 
 Tap a matching page excerpt to open that exact page with the query active in Find.
 
-Use a document’s **… → Organize** menu to assign a virtual folder and comma-separated tags. To organize a batch, use **Select → More → Organize**. Change the folder only when you want to move the selection to a different virtual folder, or add tags without replacing existing ones. Folder and tag filters narrow the library without moving or renaming files. Organization is stored atomically in an app-local sidecar; unreadable metadata is not silently overwritten. Folder names are limited to 80 characters, with up to 20 tags of 40 characters each.
+Use a document’s **… → Organize** menu to assign a virtual folder and comma-separated tags. To organize a batch, use **Select → More → Organize**. Change the folder only when you want to move the selection to a different virtual folder, or add tags without replacing existing ones. Tap **Undo** in the confirmation to restore the previous folders and tags. Folder and tag filters narrow the library without moving or renaming files. Organization is stored atomically in an app-local sidecar; unreadable metadata is not silently overwritten. Folder names are limited to 80 characters, with up to 20 tags of 40 characters each.
 
 Library search matches filenames, folder/tag labels, and selectable PDF text, with matching-page counts and highlighted excerpts. A compact first set is shown initially; expand a result to reveal the remaining retained matching pages. Search runs off the main thread, debounces typing, and cancels superseded requests. To make repeat searches fast, extracted text is kept in a bounded, disposable cache protected by iOS file protection; entries are invalidated when a source PDF changes and stale entries are removed. Nothing is uploaded, and the cache is never required to open a document. Locked, unreadable, or oversized documents are skipped with a count. Scanned documents need OCR first.
 
@@ -167,7 +188,7 @@ See [the conversion engine architecture and compatibility notes](CONVERSION_ENGI
 ## Requirements
 
 - iOS or iPadOS 18.6 or later
-- Xcode 26.6 or later for development
+- Xcode 27 is the documented development toolchain
 
 ## Build
 
@@ -223,6 +244,8 @@ OfficePDFRenderer  Shared searchable text, image and table pagination
 OfficeConversionView  Document selection, compatibility notes, PDF preview and save
 DocumentSession    Document state, forms, search, navigation, annotations, and persistence
 DocumentExporter   Original, editable-copy, and flattened-copy export
+PDFImageExporter   On-device rendering of PDF pages as PNG or JPEG
+ImageExportView    Page and format selection, export preview, sharing, and saving to Files
 PageOrganizer      Source-preserving page operations, merge/extract, and undo
 SignatureStore     Protected local storage and legacy migration for reusable signatures
 BookmarkStore      Private app-local page bookmarks, isolated by document
@@ -233,6 +256,8 @@ ReaderStateStore   Private per-document reading position and layout persistence
 ReaderView         Adaptive iPhone/iPad reader chrome
 ReaderInspector    Pages, outline, search, and form tools
 SettingsView       About, privacy, support, company, and legal links
+TipStore           StoreKit catalog and transactions for optional consumable tips
+SupportFolikView   Settings tip offers, purchase feedback, and thank-you screen
 ```
 
 The project intentionally keeps document operations out of SwiftUI views so that OCR, redaction, page editing, and SPDFV-compatible operations can be tested independently.
