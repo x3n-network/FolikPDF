@@ -6,7 +6,7 @@ Folik is a free, open-source, local-first PDF reader and workspace for iPhone an
 
 **Every PDF tool is free. No paywalls or subscriptions.**
 
-**App Store version:** 1.0.7 · **Version 1.0.8** has been approved and will be released soon.
+**App Store version:** 1.0.8
 
 [Visit the Folik website](https://x3n.network/opensource/folik/)
 
@@ -27,7 +27,7 @@ Screenshots show Folik 1.0.8 on iPhone: the library list, reading, form filling,
 
 ## What's new
 
-- [1.0.8](docs/RELEASE_NOTES_1.0.8.md) (submitted for App Review): Full-screen reading (tap the page to hide or show the bars), PNG/JPEG page export, **More from X3N** in Settings, and optional **Support Folik** tips.
+- [1.0.8](docs/RELEASE_NOTES_1.0.8.md): Full-screen reading (tap the page to hide or show the bars), PNG/JPEG page export, **More from X3N** in Settings, and optional **Support Folik** tips.
 - [1.0.7](docs/RELEASE_NOTES_1.0.7.md): Library updates from the Folik folder in Files, **Refresh Library** and **Import PDFs** in Shortcuts, and batch **Organize** with **Undo**.
 - [1.0.6](docs/PDF_WORD_EXPORT.md): Offline PDF-to-Word export.
 - [1.0.5](docs/DUO_READER.md): Read / Fill / Build workspace and adaptive Duo reader layout.
