@@ -35,7 +35,7 @@ struct SettingsView: View {
     }
 
     private func appStoreLink(_ title: String, detail: String, slug: String, appID: String,
-                              artwork: ImageResource? = nil) -> some View {
+                              artwork: String? = nil) -> some View {
         Link(destination: URL(string: "https://apps.apple.com/app/id\(appID)")!) {
             ExternalLinkRow(title: title, detail: detail) { MoreAppIcon(artwork: artwork) }
                 .frame(minHeight: 44)
@@ -182,7 +182,7 @@ struct SettingsView: View {
                 Section {
                     appStoreLink(
                         "Kelvik", detail: "Maintenance logbook for vehicles, boats and equipment",
-                        slug: "kelvik", appID: "6769584519", artwork: .moreKelvikIcon
+                        slug: "kelvik", appID: "6769584519", artwork: "MoreKelvikIcon"
                     )
                     appStoreLink(
                         "PantryVault", detail: "Pantry and household inventory",
@@ -304,7 +304,7 @@ private struct FolikHelpView: View {
 }
 
 private struct MoreAppIcon: View {
-    let artwork: ImageResource?
+    let artwork: String?
     @ScaledMetric(relativeTo: .body) private var iconSize = 40.0
 
     var body: some View {
@@ -312,7 +312,7 @@ private struct MoreAppIcon: View {
         let shape = RoundedRectangle(cornerRadius: size * 0.2237, style: .continuous)
         Group {
             if let artwork {
-                Image(artwork).resizable().scaledToFill()
+                Image(decorative: artwork).resizable().scaledToFill()
             } else {
                 Image(systemName: "app")
                     .font(.system(size: size * 0.48, weight: .medium))

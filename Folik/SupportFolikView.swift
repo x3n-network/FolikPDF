@@ -222,11 +222,11 @@ private extension TipTier {
         }
     }
 
-    var artwork: ImageResource {
+    var artworkName: String {
         switch self {
-        case .small: .tipHeart
-        case .medium: .tipCoffee
-        case .large: .tipSparkles
+        case .small: "TipHeart"
+        case .medium: "TipCoffee"
+        case .large: "TipSparkles"
         }
     }
 }
@@ -256,11 +256,10 @@ private struct TipActionStyle: ButtonStyle {
 
 private enum TipArtwork {
     static func icon(_ tier: TipTier, size: CGFloat) -> some View {
-        Image(tier.artwork)
+        Image(decorative: tier.artworkName)
             .resizable()
             .scaledToFit()
             .frame(width: size, height: size)
-            .accessibilityIdentifier("settings.tip.art.\(tier.rawValue)")
             .accessibilityHidden(true)
     }
 
