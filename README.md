@@ -188,7 +188,7 @@ See [the conversion engine architecture and compatibility notes](CONVERSION_ENGI
 ## Requirements
 
 - iOS or iPadOS 18.6 or later
-- Xcode 27 is the documented development toolchain
+- Xcode 26.6 or later for development
 
 ## Build
 
