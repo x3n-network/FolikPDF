@@ -1,6 +1,7 @@
 import Combine
 import Foundation
 import StoreKit
+import UIKit
 
 struct TipProduct: Identifiable, Equatable {
     let id: String
@@ -39,7 +40,12 @@ final class TipStore: ObservableObject {
     }
 
     enum Notice: Equatable {
-        case pending, thankYou, failed
+        case pending, thankYou(TipTier), failed
+
+        var thankedTier: TipTier? {
+            if case .thankYou(let tier) = self { return tier }
+            return nil
+        }
     }
 
     static let shared = makeShared()
@@ -49,13 +55,15 @@ final class TipStore: ObservableObject {
     @Published private(set) var purchasingID: String?
 
     private let purchasing: any TipPurchasing
+    private let confirmSuccess: () -> Void
     private var updatesTask: Task<Void, Never>?
     private var catchUpTask: Task<Void, Never>?
     private var finishing: Set<UInt64> = []
     private var isLoading = false
 
-    init(purchasing: any TipPurchasing) {
+    init(purchasing: any TipPurchasing, confirmSuccess: @escaping () -> Void = {}) {
         self.purchasing = purchasing
+        self.confirmSuccess = confirmSuccess
     }
 
     deinit {
@@ -95,8 +103,9 @@ final class TipStore: ObservableObject {
     }
 
     func purchase(_ product: TipProduct) async {
-        guard purchasingID == nil, notice != .thankYou,
-              case .ready(let products) = availability, products.contains(product) else { return }
+        guard purchasingID == nil, notice?.thankedTier == nil,
+              case .ready(let products) = availability, products.contains(product),
+              let tier = TipTier.allCases.first(where: { $0.productID == product.id }) else { return }
         purchasingID = product.id
         notice = nil
         defer { purchasingID = nil }
@@ -104,7 +113,8 @@ final class TipStore: ObservableObject {
             switch try await purchasing.purchase(product) {
             case .verified(let transaction):
                 await finish(transaction)
-                notice = .thankYou
+                notice = .thankYou(tier)
+                confirmSuccess()
             case .unverified: notice = .failed
             case .pending: notice = .pending
             case .cancelled: break
@@ -131,11 +141,13 @@ final class TipStore: ObservableObject {
             }
             if fixture == .unavailable { store.availability = .unavailable }
             if fixture == .pending { store.notice = .pending }
-            if fixture == .thankYou { store.notice = .thankYou }
+            if fixture == .thankYou { store.notice = .thankYou(TipFixture.tier) }
             return store
         }
         #endif
-        return TipStore(purchasing: StoreKitTips())
+        return TipStore(purchasing: StoreKitTips()) {
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+        }
     }
 }
 
@@ -185,6 +197,7 @@ struct TipFixture: TipPurchasing {
     enum State: String { case ready, loading, unavailable, pending, thankYou }
 
     static let state = argument("--ui-test-tip-state=").flatMap(State.init(rawValue:))
+    static let tier = argument("--ui-test-tip-tier=").flatMap(TipTier.init(rawValue:)) ?? .small
     static let reduceMotion = ProcessInfo.processInfo.arguments.contains("--ui-test-reduce-motion")
     static let freeze = argument("--ui-test-tip-freeze=").flatMap(Double.init).flatMap {
         $0.isFinite ? min(max($0, 0), 1) : nil

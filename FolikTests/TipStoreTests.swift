@@ -37,7 +37,8 @@ final class TipStoreTests: XCTestCase {
 
     func testVerifiedPurchaseFinishesAndThanksWithoutWritingDefaults() async {
         let fake = FakeTips()
-        let store = TipStore(purchasing: fake)
+        var confirmations = 0
+        let store = TipStore(purchasing: fake) { confirmations += 1 }
         fake.result = .verified(fake.transaction(id: 7))
         let defaults = UserDefaults.standard
         let domain = Bundle.main.bundleIdentifier!
@@ -45,10 +46,12 @@ final class TipStoreTests: XCTestCase {
         await store.load()
         await store.purchase(fake.catalog[0])
         XCTAssertEqual(fake.finished, [7])
-        XCTAssertEqual(store.notice, .thankYou)
+        XCTAssertEqual(store.notice, .thankYou(.large))
         XCTAssertNil(store.purchasingID)
+        XCTAssertEqual(confirmations, 1)
         store.clearNotice()
         XCTAssertNil(store.notice)
+        XCTAssertEqual(confirmations, 1)
         XCTAssertEqual((defaults.persistentDomain(forName: domain) ?? [:]) as NSDictionary, before as NSDictionary)
     }
 
@@ -103,7 +106,7 @@ final class TipStoreTests: XCTestCase {
 
     private func assertPurchase(_ result: TipPurchaseResult, throwsError: Bool = false, notice: TipStore.Notice?) async {
         let fake = FakeTips()
-        let store = TipStore(purchasing: fake)
+        let store = TipStore(purchasing: fake) { XCTFail("Only verified purchases confirm success") }
         fake.result = result
         fake.purchaseFails = throwsError
         await store.load()
