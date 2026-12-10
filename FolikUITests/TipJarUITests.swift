@@ -42,17 +42,22 @@ final class TipJarUITests: XCTestCase {
 
     func testAccessibilityXLUsesHittableVerticalCards() {
         let app = settings(state: "ready", extra: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXL"])
-        let cards = ["small", "medium", "large"].map { app.buttons["settings.tip.\($0)"] }
-        for card in cards {
+        let offers = [("small", "Say thanks", "$1.99"), ("medium", "Buy a coffee", "$4.99"), ("large", "Big thanks", "$9.99")]
+        let cards = offers.map { app.buttons["settings.tip.\($0.0)"] }
+        for (index, offer) in offers.enumerated() {
+            let (tier, title, price) = offer
+            let card = cards[index]
             reveal(card, in: app)
+            // The title and pill share one button and one accessibility activation target.
+            XCTAssertEqual(card.label, "\(title), \(price), optional tip")
             XCTAssertGreaterThanOrEqual(card.frame.height, 44)
+            if index > 0 {
+                XCTAssertLessThan(cards[index - 1].frame.maxY, card.frame.minY)
+            }
+            if index == 0 || index == offers.count - 1 {
+                capture("tip-accessibility-xl-\(tier)", in: app)
+            }
         }
-        frameCardCapture(in: app)
-        // Compare positions at the same scroll offset.
-        let frames = cards.map(\.frame)
-        XCTAssertLessThan(frames[0].maxY, frames[1].minY)
-        XCTAssertLessThan(frames[1].maxY, frames[2].minY)
-        capture("tip-accessibility-xl", in: app)
     }
 
     func testUnavailableRetryAndPending() {

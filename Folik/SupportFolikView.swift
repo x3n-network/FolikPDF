@@ -159,40 +159,66 @@ private struct TipCard: View {
     @ScaledMetric(relativeTo: .body) private var iconBase = 18.0
 
     var body: some View {
-        let layout = horizontal ? AnyLayout(VStackLayout(spacing: 5)) : AnyLayout(HStackLayout(spacing: 12))
-        layout {
-            ZStack {
-                Image(systemName: tier.symbol)
-                    .font(.system(size: iconBase + tier.emphasis, weight: tier.weight))
-                    .foregroundStyle(FolikTheme.cobalt)
-                    .opacity(isPurchasing ? 0 : 1)
-                if isPurchasing { ProgressView() }
+        Group {
+            if horizontal {
+                VStack(spacing: 5) {
+                    icon
+                    labels.multilineTextAlignment(.center)
+                    price
+                }
+            } else {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        icon
+                        Spacer(minLength: 0)
+                        price
+                    }
+                    // Keep the full width for words at large type sizes.
+                    labels
+                        .lineLimit(nil)
+                        .allowsTightening(true)
+                        .minimumScaleFactor(0.85)
+                }
             }
-            .frame(minWidth: iconBase + 10, minHeight: iconBase + 10)
-            VStack(alignment: horizontal ? .center : .leading, spacing: 2) {
-                Text(tier.title)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(FolikTheme.ink)
-                Text(product.displayName)
-                    .font(.caption2)
-                    .foregroundStyle(FolikTheme.mutedInk)
-            }
-            .multilineTextAlignment(horizontal ? .center : .leading)
-            .fixedSize(horizontal: false, vertical: true)
-            if !horizontal { Spacer(minLength: 0) }
-            Text(product.displayPrice)
-                .font(.caption.weight(.semibold).monospacedDigit())
-                .foregroundStyle(FolikTheme.ink)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4)
-                .background(FolikTheme.cobalt.opacity(0.12), in: Capsule())
-                .fixedSize()
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 10)
         .frame(maxWidth: .infinity, minHeight: 44, maxHeight: horizontal ? .infinity : nil)
         .background { TipArtwork.surface(contrast: contrast) }
         .contentShape(.rect(cornerRadius: 17))
+    }
+
+    private var icon: some View {
+        ZStack {
+            Image(systemName: tier.symbol)
+                .font(.system(size: iconBase + tier.emphasis, weight: tier.weight))
+                .foregroundStyle(FolikTheme.cobalt)
+                .opacity(isPurchasing ? 0 : 1)
+            if isPurchasing { ProgressView() }
+        }
+        .frame(minWidth: iconBase + 10, minHeight: iconBase + 10)
+    }
+
+    private var labels: some View {
+        VStack(alignment: horizontal ? .center : .leading, spacing: 2) {
+            Text(tier.title)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(FolikTheme.ink)
+            Text(product.displayName)
+                .font(.caption2)
+                .foregroundStyle(FolikTheme.mutedInk)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var price: some View {
+        Text(product.displayPrice)
+            .font(.caption.weight(.semibold).monospacedDigit())
+            .foregroundStyle(FolikTheme.ink)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(FolikTheme.cobalt.opacity(0.12), in: Capsule())
+            .fixedSize()
     }
 }
 
