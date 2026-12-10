@@ -44,7 +44,7 @@ Current development version: **1.0.8**, including [full-screen reading](docs/REL
 - Rename, duplicate, favorite, and sort documents, or select several to organize, share, favorite, or remove together
 - Search filenames, folders, tags, and selectable PDF text across the library with a private disposable index, matching-page counts, highlighted excerpts, and expandable matching-page results
 - Export PDF pages as PNG or JPEG on-device, with a preview before sharing or saving to Files
-- Read PDFs with native PDFKit rendering
+- Read PDFs with native PDFKit rendering, and tap the page to hide or show the bars in reading mode
 - Resume each PDF at its last-viewed page and restore its continuous, single-page, or two-page layout, with a dismissible Continue Reading card
 - Browse page thumbnails and switch to Contents within the Pages panel
 - Bookmark important pages locally and filter the Pages panel to return to them quickly
