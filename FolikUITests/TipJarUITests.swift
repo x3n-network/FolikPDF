@@ -149,7 +149,9 @@ final class TipJarUITests: XCTestCase {
             reveal(card, in: app, searchBothDirections: searchBothDirections)
             XCTAssertEqual(card.label, "\(title), \(price), optional tip")
             XCTAssertEqual(card.value as? String, ["small": "Small Tip", "medium": "Medium Tip", "large": "Large Tip"][tier])
-            XCTAssertFalse(element("art.\(tier)", in: app).exists)
+            // XCTest's .any tree also includes non-accessible layout nodes. The art must
+            // not appear as an image inside the card's single accessibility button.
+            XCTAssertEqual(card.images.count, 0, card.debugDescription)
             XCTAssertGreaterThanOrEqual(card.frame.height, 44)
             frames.append(card.frame)
         }
