@@ -45,6 +45,21 @@ final class PDFInteractionTests: XCTestCase {
         return (session, coordinator, page)
     }
 
+    func testReadingTapHitTestExcludesAnnotationsAndPageMargins() throws {
+        let (_, coordinator, page) = try fixture(rotation: 90, scale: 1)
+        let point = CGPoint(x: 280, y: 350)
+        let viewPoint = coordinator.pdfView.convert(point, from: page)
+        XCTAssertTrue(coordinator.isUnannotatedPagePoint(viewPoint))
+        for type: PDFAnnotationSubtype in [.link, .widget, .highlight] {
+            let annotation = PDFAnnotation(bounds: CGRect(x: 260, y: 330, width: 40, height: 40),
+                                           forType: type, withProperties: nil)
+            page.addAnnotation(annotation)
+            XCTAssertFalse(coordinator.isUnannotatedPagePoint(viewPoint))
+            page.removeAnnotation(annotation)
+        }
+        XCTAssertFalse(coordinator.isUnannotatedPagePoint(CGPoint(x: -50, y: -50)))
+    }
+
     func testAddedFieldsHaveVisibleBordersAfterReopeningAndFlattening() throws {
         for kind in FormFieldPlacementKind.allCases {
             let url = directory.appendingPathComponent("Border-\(kind.rawValue).pdf")

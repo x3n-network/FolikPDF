@@ -17,6 +17,90 @@ final class AdaptiveReaderUITests: XCTestCase {
         verifyFullScreen(orientation: .portrait)
     }
 
+    func testPortraitPageTapTogglesFullScreenWithoutChangingPage() {
+        let (app, pdf) = openReadingPage()
+        let pageStatus = app.staticTexts["reader.pageStatus"]
+        let exit = app.buttons["reader.exitFullScreen"]
+        XCTAssertEqual(pageStatus.label, "Page 2 of 2")
+        interior(of: pdf).tap()
+        XCTAssertTrue(exit.waitForExistence(timeout: 5))
+        XCTAssertFalse(pageStatus.exists)
+        let capture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        capture.name = "Tap-Full-Screen-PDF"
+        capture.lifetime = .keepAlways
+        add(capture)
+        interior(of: pdf).tap()
+        XCTAssertTrue(pageStatus.waitForExistence(timeout: 5))
+        XCTAssertEqual(pageStatus.label, "Page 2 of 2")
+        XCTAssertFalse(exit.exists)
+    }
+
+    func testPageDoubleTapDoesNotToggleFullScreen() {
+        let (app, pdf) = openReadingPage()
+        interior(of: pdf).doubleTap()
+        assertReadingControlsStayVisible(in: app)
+    }
+
+    func testPageTapDoesNotToggleFullScreenInFillOrDrawing() {
+        let (app, pdf) = openReadingPage()
+        app.buttons["reader.fill"].tap()
+        let companion = app.descendants(matching: .any)["reader.companion"]
+        let fillDone = app.buttons["reader.done"]
+        if companion.exists {
+            let close = app.buttons["reader.fill.close"]
+            XCTAssertTrue(close.isHittable)
+            interior(of: pdf).tap()
+            assertReadingControlsStayVisible(in: app)
+            XCTAssertTrue(close.isHittable)
+            close.tap()
+        } else {
+            XCTAssertTrue(fillDone.waitForExistence(timeout: 5))
+            // The system may dismiss compact Fill on a background tap. That tap
+            // belongs to the sheet presentation, not to PDFKit.
+            let point = pdf.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.22))
+            point.tap()
+            assertReadingControlsStayVisible(in: app, behindSheet: true)
+            if fillDone.exists { fillDone.tap() }
+            XCTAssertTrue(app.staticTexts["reader.pageStatus"].exists)
+        }
+        let annotations = app.buttons["reader.panel.annotations"]
+        if annotations.isHittable {
+            annotations.tap()
+        } else {
+            app.buttons["More"].tap()
+            app.collectionViews.buttons["Annotations"].tap()
+        }
+        let draw = app.buttons["reader.annotation.draw"]
+        XCTAssertTrue(draw.waitForExistence(timeout: 5))
+        draw.tap()
+        let drawingDone = app.buttons["reader.drawing.done"]
+        XCTAssertTrue(drawingDone.waitForExistence(timeout: 5))
+        interior(of: pdf).tap()
+        assertReadingControlsStayVisible(in: app)
+        XCTAssertTrue(drawingDone.isHittable)
+    }
+
+    private func openReadingPage() -> (XCUIApplication, XCUIElement) {
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-test-fixture", "--open-first-document"]
+        app.launch()
+        let pdf = app.descendants(matching: .any)["reader.pdf"]
+        let next = app.buttons["reader.nextPage"]
+        XCTAssertTrue(pdf.waitForExistence(timeout: 8))
+        XCTAssertTrue(next.waitForExistence(timeout: 5))
+        next.tap()
+        return (app, pdf)
+    }
+
+    private func interior(of pdf: XCUIElement) -> XCUICoordinate {
+        pdf.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.43))
+    }
+
+    private func assertReadingControlsStayVisible(in app: XCUIApplication, behindSheet: Bool = false) {
+        XCTAssertFalse(app.buttons["reader.exitFullScreen"].waitForExistence(timeout: 1))
+        if !behindSheet { XCTAssertTrue(app.staticTexts["reader.pageStatus"].exists) }
+    }
+
     private func verifyFullScreen(orientation: UIDeviceOrientation) {
         XCUIDevice.shared.orientation = orientation
         let app = XCUIApplication()

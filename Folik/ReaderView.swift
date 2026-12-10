@@ -133,6 +133,17 @@ struct ReaderView: View {
     }
 
     private var isFullScreen: Bool { fullScreenRequested && canReadFullScreen }
+    private var allowsReadingTap: Bool {
+        canReadFullScreen && !showingShareOptions && preparedExport == nil && presentedImageExport == nil &&
+        !passwordPromptPresented && !namingForm && !pageOrganizerPresented && !pageOrganizerPending &&
+        session.errorMessage == nil
+    }
+
+    private func toggleFullScreenFromPage() {
+        guard allowsReadingTap else { return }
+        fullScreenRequested.toggle()
+    }
+
     private var usesCompanion: Bool { viewportWidth >= 620 && !dynamicTypeSize.isAccessibilitySize }
     private var companionWidth: CGFloat {
         min(420, max(280, viewportWidth * (session.formMode == .build && presentedPanel == .forms ? 0.42 : 0.34)))
@@ -515,15 +526,9 @@ struct ReaderView: View {
     @ViewBuilder
     private var documentCanvas: some View {
         if session.document != nil {
-            #if DEBUG
-            PDFKitView(session: session, probe: pdfProbe)
+            readerPDF
                 .accessibilityLabel("PDF document")
                 .accessibilityValue(selectedAnnotationCanvasDescription)
-            #else
-            PDFKitView(session: session)
-                .accessibilityLabel("PDF document")
-                .accessibilityValue(selectedAnnotationCanvasDescription)
-            #endif
         } else {
             ContentUnavailableView(
                 "Unable to open PDF",
@@ -533,6 +538,15 @@ struct ReaderView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(FolikTheme.surface)
         }
+    }
+
+    private var readerPDF: PDFKitView {
+        var view = PDFKitView(session: session, isFullScreen: isFullScreen,
+                              readingTapEnabled: allowsReadingTap, onReadingTap: toggleFullScreenFromPage)
+        #if DEBUG
+        view.probe = pdfProbe
+        #endif
+        return view
     }
 
     private var selectedAnnotationCanvasDescription: String {

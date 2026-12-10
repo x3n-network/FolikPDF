@@ -17,6 +17,9 @@ final class LayoutAwarePDFView: PDFView {
 
 struct PDFKitView: UIViewRepresentable {
     @ObservedObject var session: DocumentSession
+    var isFullScreen = false
+    var readingTapEnabled = false
+    var onReadingTap: (() -> Void)? = nil
     #if DEBUG
     var probe: ReaderPDFProbe? = nil
     #endif
@@ -42,6 +45,9 @@ struct PDFKitView: UIViewRepresentable {
             pdfView.autoScales = true
         }
 
+        context.coordinator.updateFullScreen(isFullScreen)
+        context.coordinator.readingTapEnabled = readingTapEnabled
+        context.coordinator.onReadingTap = onReadingTap
         context.coordinator.updateDrawingState()
 
         if let command = session.command, command.id != context.coordinator.lastCommandID {
@@ -77,6 +83,10 @@ struct PDFKitView: UIViewRepresentable {
         private var transformStartPoint: CGPoint?
         private var transformStartBounds: CGRect?
         private var isResizingAnnotation = false
+        private var isFullScreen = false
+        var readingTapEnabled = false
+        var onReadingTap: (() -> Void)?
+        private lazy var readingTap = UITapGestureRecognizer(target: self, action: #selector(handleReadingTap))
         private lazy var inkGesture = UIPanGestureRecognizer(target: self, action: #selector(handleInkGesture(_:)))
         private lazy var placementTap = UITapGestureRecognizer(target: self, action: #selector(handlePlacementTap(_:)))
         private lazy var annotationSelectionTap = UITapGestureRecognizer(target: self, action: #selector(handleAnnotationSelectionTap(_:)))
@@ -113,6 +123,12 @@ struct PDFKitView: UIViewRepresentable {
             annotationSelectionTap.delegate = self
             annotationSelectionTap.isEnabled = false
             pdfView.addGestureRecognizer(annotationSelectionTap)
+            readingTap.cancelsTouchesInView = false
+            readingTap.delaysTouchesBegan = false
+            readingTap.delaysTouchesEnded = false
+            readingTap.delegate = self
+            readingTap.isEnabled = false
+            pdfView.addGestureRecognizer(readingTap)
             annotationTransformPan.maximumNumberOfTouches = 1
             annotationTransformPan.cancelsTouchesInView = true
             annotationTransformPan.delegate = self
@@ -180,12 +196,42 @@ struct PDFKitView: UIViewRepresentable {
             isObserving = false
         }
 
+        func updateFullScreen(_ requested: Bool) {
+            guard requested != isFullScreen else { return }
+            isFullScreen = requested
+            guard pendingRestore == nil, let scrollView = findScrollView(in: pdfView),
+                  let page = pdfView.currentPage else { return }
+            let offset = scrollView.contentOffset
+            let scale = pdfView.scaleFactor
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.isObserving, self.isFullScreen == requested,
+                      page.document === self.pdfView.document else { return }
+                self.pdfView.superview?.layoutIfNeeded()
+                self.pdfView.layoutIfNeeded()
+                if abs(self.pdfView.scaleFactor - scale) > 0.001 {
+                    self.pdfView.autoScales = false
+                    self.pdfView.scaleFactor = scale
+                    self.pdfView.layoutIfNeeded()
+                }
+                if self.pdfView.currentPage !== page { self.pdfView.go(to: page) }
+                guard let scroll = self.findScrollView(in: self.pdfView) else { return }
+                let inset = scroll.adjustedContentInset
+                let maxX = max(-inset.left, scroll.contentSize.width - scroll.bounds.width + inset.right)
+                let maxY = max(-inset.top, scroll.contentSize.height - scroll.bounds.height + inset.bottom)
+                scroll.setContentOffset(CGPoint(x: min(maxX, max(-inset.left, offset.x)),
+                                                y: min(maxY, max(-inset.top, offset.y))), animated: false)
+                self.pageChanged()
+            }
+        }
+
         func updateDrawingState() {
             previewLayer.frame = CGRect(origin: .zero, size: pdfView.bounds.size)
             inkGesture.isEnabled = session.isDrawingEnabled
             placementTap.isEnabled = session.isPlacementActive
             annotationSelectionTap.isEnabled = session.isAnnotationEditingEnabled
             annotationTransformPan.isEnabled = session.isAnnotationEditingEnabled
+            readingTap.isEnabled = readingTapEnabled && !placementTap.isEnabled &&
+                !annotationSelectionTap.isEnabled && !inkGesture.isEnabled
             let allowsDocumentGestures = !session.isDrawingEnabled && (!session.isAnnotationEditingEnabled || session.isFormLayoutEditingEnabled)
             if let scrollView = findScrollView(in: pdfView) {
                 scrollView.panGestureRecognizer.require(toFail: annotationTransformPan)
@@ -222,7 +268,40 @@ struct PDFKitView: UIViewRepresentable {
             _ gestureRecognizer: UIGestureRecognizer,
             shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
         ) -> Bool {
-            false
+            gestureRecognizer === readingTap || otherGestureRecognizer === readingTap
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                               shouldRequireFailureOf otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+            // PDFKit can recreate its internal views and recognizers when the layout changes.
+            gestureRecognizer === readingTap && (otherGestureRecognizer as? UITapGestureRecognizer)?.numberOfTapsRequired == 2
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            guard gestureRecognizer === readingTap else { return true }
+            // Check at touch-down, before PDFKit's own tap can clear a text selection.
+            guard !UIAccessibility.isVoiceOverRunning, !UIAccessibility.isSwitchControlRunning,
+                  pdfView.currentSelection?.string?.isEmpty != false,
+                  findScrollView(in: pdfView)?.isDecelerating != true else { return false }
+            var hitView = touch.view
+            while let view = hitView, view !== pdfView {
+                if view is UIControl || view is UITextView { return false }
+                hitView = view.superview
+            }
+            return isUnannotatedPagePoint(touch.location(in: pdfView))
+        }
+
+        func isUnannotatedPagePoint(_ location: CGPoint) -> Bool {
+            guard let page = pdfView.page(for: location, nearest: false) else { return false }
+            let point = pdfView.convert(location, to: page)
+            return page.bounds(for: pdfView.displayBox).contains(point) &&
+                !page.annotations.contains { $0.bounds.standardized.contains(point) }
+        }
+
+        @objc private func handleReadingTap() {
+            guard readingTap.isEnabled, pdfView.currentSelection?.string?.isEmpty != false,
+                  isUnannotatedPagePoint(readingTap.location(in: pdfView)) else { return }
+            onReadingTap?()
         }
 
         func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
