@@ -1,8 +1,20 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
-  <path d="M20 19c-5-6 7-6 3-12m10 12c-5-6 7-6 3-12" fill="none" stroke="#5487F5" stroke-width="3" stroke-linecap="round"/>
-  <path d="M46 28h5a6 6 0 0 1 0 12h-8" fill="none" stroke="#5487F5" stroke-width="3" stroke-linejoin="round"/>
-  <path d="M7 51h49c-3 4-7 6-12 6H19c-5 0-9-2-12-6Z" fill="#A9CCFF" stroke="#3469DB" stroke-width="3" stroke-linejoin="round"/>
-  <path d="M12 25h36v9a16 16 0 0 1-16 16h-4a16 16 0 0 1-16-16Z" fill="#5487F5" stroke="#3469DB" stroke-width="3" stroke-linejoin="round"/>
-  <path d="M32 48a14 14 0 0 0 14-14v-7h-6v6a17 17 0 0 1-8 15Z" fill="#3D70E3"/>
-  <path d="M18 31v3c0 3 1 5 3 7" fill="none" stroke="#D7EBFF" stroke-width="3" stroke-linecap="round"/>
+  <defs>
+    <linearGradient id="cup" x1="0%" y1="0%" x2="100%" y2="20%">
+      <stop offset="0" stop-color="#EDF7FF"/>
+      <stop offset="1" stop-color="#9BC5FF"/>
+    </linearGradient>
+    <linearGradient id="sleeve" x1="0%" y1="0%" x2="100%" y2="35%">
+      <stop offset="0" stop-color="#84B7FF"/>
+      <stop offset="1" stop-color="#4A79EA"/>
+    </linearGradient>
+  </defs>
+  <g transform="rotate(10 32 32)" stroke="#3565CB" stroke-width="2.8" stroke-linejoin="round">
+    <path d="M13 20h38l-4.6 32a4 4 0 0 1-4 3.5H21.6a4 4 0 0 1-4-3.5Z" fill="url(#cup)"/>
+    <path d="M13.5 28c10 3 27 3 37 0l-2.8 17c-8 3-23 3-31.4 0Z" fill="url(#sleeve)"/>
+    <path d="M18 8h27a3 3 0 0 1 2.8 2l2.2 6H14l1.2-5.6A3 3 0 0 1 18 8Z" fill="url(#sleeve)"/>
+    <rect x="10.5" y="14" width="43" height="8.5" rx="3.2" fill="url(#cup)"/>
+    <path d="M32 44c-2-1.4-7-4.4-7-7.5 0-3.5 4.5-4.3 7-1.5 2.4-2.8 7-2 7 1.5 0 3.1-5 6.1-7 7.5Z" fill="#FFD082" stroke="#98632F" stroke-width="1.6"/>
+    <path d="M19 18h15m-13 32h8" fill="none" stroke="#F6FAFF" stroke-width="2.4" stroke-linecap="round"/>
+  </g>
 </svg>

@@ -1,7 +1,20 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
-  <path d="M26 10c3 12 7 16 19 19-12 3-16 7-19 19-3-12-7-16-19-19 12-3 16-7 19-19Z" fill="#5487F5" stroke="#3469DB" stroke-width="3" stroke-linejoin="round"/>
-  <path d="M26 45V29h16c-9 3-13 7-16 16Z" fill="#3D70E3"/>
-  <path d="M17 29c5-2 7-4 9-9" fill="none" stroke="#D7EBFF" stroke-width="3" stroke-linecap="round"/>
-  <path d="M49 6c1 5 3 7 8 8-5 1-7 3-8 8-1-5-3-7-8-8 5-1 7-3 8-8Z" fill="#FFCC76" stroke="#D68830" stroke-width="2" stroke-linejoin="round"/>
-  <path d="M49 39c1 6 3 8 9 9-6 1-8 3-9 9-1-6-3-8-9-9 6-1 8-3 9-9Z" fill="#A9CCFF" stroke="#5487F5" stroke-width="2" stroke-linejoin="round"/>
+  <defs>
+    <linearGradient id="box" x1="0%" y1="0%" x2="100%" y2="90%">
+      <stop offset="0" stop-color="#92C4FF"/>
+      <stop offset="1" stop-color="#4A79EA"/>
+    </linearGradient>
+    <linearGradient id="ribbon" x1="0%" y1="0%" x2="95%" y2="95%">
+      <stop offset="0" stop-color="#FFE8AC"/>
+      <stop offset="1" stop-color="#F5AB54"/>
+    </linearGradient>
+  </defs>
+  <path d="M32 23C20 23 10 20 12 12c2-7 13-4 20 8 5-10 13-16 18-11 6 6-2 14-18 14Z" fill="url(#ribbon)" stroke="#A05D26" stroke-width="2.7" stroke-linejoin="round"/>
+  <path d="M19 14c3 0 6 2 9 5m10 0c3-4 6-6 9-6" fill="none" stroke="#FFF1CD" stroke-width="2.5" stroke-linecap="round"/>
+  <rect x="9" y="30" width="46" height="28" rx="5" fill="url(#box)" stroke="#3565CB" stroke-width="2.8"/>
+  <path d="M11 35h42v7H11Z" fill="#244DAF" opacity="0.28"/>
+  <rect x="5" y="22" width="54" height="14" rx="4" fill="url(#box)" stroke="#3565CB" stroke-width="2.8"/>
+  <path d="M27 22h10v36H27Z" fill="url(#ribbon)" stroke="#A05D26" stroke-width="2.2" stroke-linejoin="round"/>
+  <rect x="27" y="17.5" width="10" height="8" rx="3.5" fill="url(#ribbon)" stroke="#A05D26" stroke-width="2.2"/>
+  <path d="M11 27h11m-7 16v7m16-20v20" fill="none" stroke="#E4F3FF" stroke-width="2.5" stroke-linecap="round"/>
 </svg>
