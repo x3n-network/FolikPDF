@@ -60,7 +60,9 @@ final class TipJarUITests: XCTestCase {
         for (index, offer) in offers.enumerated() {
             let (tier, title, price) = offer
             let card = cards[index]
-            reveal(card, in: app, searchBothDirections: true)
+            // Approach from the top. Reversing after a fixed number of drags can turn
+            // back before the first card when the preceding Settings rows grow at AX XL.
+            reveal(card, in: app)
             // The title and pill share one button and one accessibility activation target.
             XCTAssertEqual(card.label, "\(title), \(price), optional tip")
             XCTAssertGreaterThanOrEqual(card.frame.height, 44)
