@@ -186,7 +186,7 @@ struct SettingsView: View {
                     )
                     appStoreLink(
                         "PantryVault", detail: "Pantry and household inventory",
-                        slug: "pantryvault", appID: "6755187375"
+                        slug: "pantryvault", appID: "6755187375", artwork: "MorePantryVaultIcon"
                     )
                 } header: {
                     Text("More from X3N")
