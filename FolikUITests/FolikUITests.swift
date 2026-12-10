@@ -1277,10 +1277,18 @@ final class FolikUITests: XCTestCase {
         ] {
             let start = scrollArea.coordinate(withNormalizedOffset: CGVector(dx: 0.32, dy: 0.76))
             let end = scrollArea.coordinate(withNormalizedOffset: CGVector(dx: 0.32, dy: 0.45))
-            for _ in 0..<16 where !element.isHittable {
+            // Inspect the links without resolving an activation point. In an iPad
+            // form sheet XCTest can reject a link's offscreen activation point.
+            func isVisible() -> Bool {
+                guard element.exists else { return false }
+                let frame = element.frame
+                let viewport = scrollArea.frame
+                return frame.midY > viewport.minY + 54 && frame.midY < viewport.maxY - 18
+            }
+            for _ in 0..<16 where !isVisible() {
                 start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.1)
             }
-            XCTAssertTrue(element.isHittable, label)
+            XCTAssertTrue(isVisible(), label)
             XCTAssertEqual(element.label, label)
         }
         if let capture {
