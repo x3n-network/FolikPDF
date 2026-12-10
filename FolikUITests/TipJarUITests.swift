@@ -69,16 +69,19 @@ final class TipJarUITests: XCTestCase {
             if index > 0 {
                 XCTAssertLessThan(cards[index - 1].frame.maxY, card.frame.minY)
             }
-            if index == offers.count - 1, let list = app.collectionViews.allElementsBoundByIndex.last {
-                // A partially visible button can be hittable before its labels are on screen.
-                let clipped = card.frame.maxY - list.frame.maxY + 16
-                if clipped > 0 {
-                    let start = list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.72))
-                    let end = start.withOffset(CGVector(dx: 0, dy: -min(clipped, list.frame.height * 0.4)))
-                    start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
-                }
-            }
             if index == 0 || index == offers.count - 1 {
+                if let list = app.collectionViews.allElementsBoundByIndex.last {
+                    // Start in the form gutter, not on a tip button: the short drag can
+                    // otherwise activate a simulated purchase instead of scrolling.
+                    let clipped = card.frame.maxY - list.frame.maxY + 20
+                    if clipped > 0 {
+                        let start = list.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.74))
+                        let end = start.withOffset(CGVector(dx: 0, dy: -min(max(clipped, 48), list.frame.height * 0.45)))
+                        start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
+                    }
+                }
+                XCTAssertTrue(card.exists)
+                XCTAssertFalse(element("thankYou", in: app).exists)
                 capture("tip-accessibility-xl-\(tier)", in: app)
             }
         }
