@@ -1229,18 +1229,31 @@ final class FolikUITests: XCTestCase {
     }
 
     func testPortraitSettingsOffersMoreFromX3N() {
-        verifyMoreFromX3N(orientation: .portrait)
+        verifyMoreFromX3N(orientation: .portrait, capture: "morex3n-light")
+    }
+
+    func testDarkSettingsOffersMoreFromX3N() {
+        let appearance = XCUIDevice.shared.appearance
+        defer { XCUIDevice.shared.appearance = appearance }
+        XCUIDevice.shared.appearance = .dark
+        verifyMoreFromX3N(orientation: .portrait, capture: "morex3n-dark")
+    }
+
+    func testAccessibilityXLSettingsOffersMoreFromX3N() {
+        verifyMoreFromX3N(orientation: .portrait, capture: "morex3n-axl", extra: [
+            "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXL"
+        ])
     }
 
     func testLandscapeSettingsOffersMoreFromX3N() {
         verifyMoreFromX3N(orientation: .landscapeLeft)
     }
 
-    private func verifyMoreFromX3N(orientation: UIDeviceOrientation) {
+    private func verifyMoreFromX3N(orientation: UIDeviceOrientation, capture: String? = nil, extra: [String] = []) {
         XCUIDevice.shared.orientation = orientation
         defer { XCUIDevice.shared.orientation = .portrait }
         let app = XCUIApplication()
-        app.launchArguments = ["--ui-test-fixture"]
+        app.launchArguments = ["--ui-test-fixture", "--ui-test-tip-state=ready"] + extra
         app.launch()
         let window = app.windows.firstMatch
         let expectedOrientation = NSPredicate { _, _ in
@@ -1262,9 +1275,19 @@ final class FolikUITests: XCTestCase {
             (app.links["settings.moreFromX3N.kelvik"], "Kelvik, opens the App Store"),
             (app.links["settings.moreFromX3N.pantryvault"], "PantryVault, opens the App Store")
         ] {
-            for _ in 0..<12 where !element.exists { scrollArea.swipeUp() }
-            XCTAssertTrue(element.exists)
+            let start = scrollArea.coordinate(withNormalizedOffset: CGVector(dx: 0.32, dy: 0.76))
+            let end = scrollArea.coordinate(withNormalizedOffset: CGVector(dx: 0.32, dy: 0.45))
+            for _ in 0..<16 where !element.isHittable {
+                start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.1)
+            }
+            XCTAssertTrue(element.isHittable, label)
             XCTAssertEqual(element.label, label)
+        }
+        if let capture {
+            let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            attachment.name = capture
+            attachment.lifetime = .keepAlways
+            add(attachment)
         }
     }
 

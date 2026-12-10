@@ -34,9 +34,10 @@ struct SettingsView: View {
         .navigationBarTitleDisplayMode(.inline)
     }
 
-    private func appStoreLink(_ title: String, detail: String, slug: String, appID: String) -> some View {
+    private func appStoreLink(_ title: String, detail: String, slug: String, appID: String,
+                              artwork: ImageResource? = nil) -> some View {
         Link(destination: URL(string: "https://apps.apple.com/app/id\(appID)")!) {
-            ExternalLinkRow(title: title, detail: detail, systemImage: "app")
+            ExternalLinkRow(title: title, detail: detail) { MoreAppIcon(artwork: artwork) }
                 .frame(minHeight: 44)
         }
         .accessibilityIdentifier("settings.moreFromX3N.\(slug)")
@@ -181,7 +182,7 @@ struct SettingsView: View {
                 Section {
                     appStoreLink(
                         "Kelvik", detail: "Maintenance logbook for vehicles, boats and equipment",
-                        slug: "kelvik", appID: "6769584519"
+                        slug: "kelvik", appID: "6769584519", artwork: .moreKelvikIcon
                     )
                     appStoreLink(
                         "PantryVault", detail: "Pantry and household inventory",
@@ -302,16 +303,40 @@ private struct FolikHelpView: View {
     }
 }
 
-private struct ExternalLinkRow: View {
+private struct MoreAppIcon: View {
+    let artwork: ImageResource?
+    @ScaledMetric(relativeTo: .body) private var iconSize = 40.0
+
+    var body: some View {
+        let size = min(iconSize, 60)
+        let shape = RoundedRectangle(cornerRadius: size * 0.2237, style: .continuous)
+        Group {
+            if let artwork {
+                Image(artwork).resizable().scaledToFill()
+            } else {
+                Image(systemName: "app")
+                    .font(.system(size: size * 0.48, weight: .medium))
+                    .foregroundStyle(FolikTheme.mutedInk)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(FolikTheme.recessedSurface)
+            }
+        }
+        .frame(width: size, height: size)
+        .clipShape(shape)
+        .overlay { shape.strokeBorder(FolikTheme.mutedInk.opacity(0.2), lineWidth: 0.5) }
+        .accessibilityHidden(true)
+    }
+}
+
+private struct ExternalLinkRow<Icon: View>: View {
     let title: String
     let detail: String
-    let systemImage: String
+    var iconWidth: CGFloat? = nil
+    @ViewBuilder let icon: () -> Icon
 
     var body: some View {
         HStack(spacing: 12) {
-            Image(systemName: systemImage)
-                .frame(width: 24)
-                .accessibilityHidden(true)
+            icon().frame(width: iconWidth).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
                     .foregroundStyle(FolikTheme.ink)
@@ -326,6 +351,12 @@ private struct ExternalLinkRow: View {
                 .accessibilityHidden(true)
         }
         .contentShape(Rectangle())
+    }
+}
+
+private extension ExternalLinkRow where Icon == Image {
+    init(title: String, detail: String, systemImage: String) {
+        self.init(title: title, detail: detail, iconWidth: 24) { Image(systemName: systemImage) }
     }
 }
 
