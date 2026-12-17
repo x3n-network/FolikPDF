@@ -505,6 +505,7 @@ final class DocumentLibrary: ObservableObject {
             }
             bookmarkStore.removeBookmarks(for: document.url)
             readerStateStore.removeState(for: document.url)
+            try? TapDraftStore.clear(document.id)
         } catch {
             errorMessage = "Folik couldn’t move \(document.displayName) to Recently Deleted. \(error.localizedDescription)"
         }
@@ -724,13 +725,24 @@ final class DocumentLibrary: ObservableObject {
             try renderer.writePDF(to: fixtureURL) { context in
                 for pageNumber in 1...searchPageCount {
                     context.beginPage()
+                    if ProcessInfo.processInfo.arguments.contains("--tap-fill-fixture") {
+                        for (index, label) in ["Name:", "Date:", "Signature:"].enumerated() {
+                            let y = 150 + index * 80
+                            (label as NSString).draw(at: CGPoint(x: 50, y: y - 20), withAttributes: [.font: UIFont.systemFont(ofSize: 18)])
+                            UIColor.black.setFill()
+                            UIRectFill(CGRect(x: 160, y: y, width: 300, height: 1))
+                        }
+                        UIRectFrame(CGRect(x: 50, y: 380, width: 20, height: 20))
+                        continue
+                    }
                     NSString(string: "Folik searchable test page \(pageNumber)").draw(
                         at: CGPoint(x: 72, y: 96),
                         withAttributes: [.font: UIFont.systemFont(ofSize: 24, weight: .semibold)]
                     )
                 }
             }
-            if let document = PDFDocument(url: fixtureURL), let page = document.page(at: 0) {
+            if !ProcessInfo.processInfo.arguments.contains("--tap-fill-fixture"),
+               let document = PDFDocument(url: fixtureURL), let page = document.page(at: 0) {
                 let field = PDFAnnotation(
                     bounds: CGRect(x: 72, y: 590, width: 320, height: 40),
                     forType: .widget,

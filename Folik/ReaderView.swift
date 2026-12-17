@@ -456,7 +456,11 @@ struct ReaderView: View {
                 var annotationToSelect: DocumentAnnotation?
                 if ProcessInfo.processInfo.arguments.contains("--add-editable-test-annotation") {
                     let existingAnnotations = Set(session.annotations.map { ObjectIdentifier($0.annotation) })
-                    session.beginAnnotationPlacement(.rectangle)
+                    if ProcessInfo.processInfo.arguments.contains("--test-text-box") {
+                        session.beginAnnotationPlacement(.textBox, text: "OK")
+                    } else {
+                        session.beginAnnotationPlacement(.rectangle)
+                    }
                     session.placeAnnotationAtCurrentPageCenter()
                     annotationToSelect = session.annotations.first {
                         !existingAnnotations.contains(ObjectIdentifier($0.annotation))
@@ -561,7 +565,9 @@ struct ReaderView: View {
         let center = CGPoint(x: selected.annotation.bounds.midX, y: selected.annotation.bounds.midY)
         let horizontal = Int(((center.x - pageBounds.minX) / pageBounds.width * 100).rounded())
         let vertical = Int(((center.y - pageBounds.minY) / pageBounds.height * 100).rounded())
-        return "\(selected.title) selected, \(horizontal) percent across, \(vertical) percent up"
+        let bounds = selected.annotation.bounds
+        let dimensions = session.selectedIsTextBox ? "\(Int(bounds.width)) by \(Int(bounds.height)) points, " : ""
+        return "\(selected.title) selected, \(dimensions)\(horizontal) percent across, \(vertical) percent up"
     }
 
     @ToolbarContentBuilder
@@ -945,7 +951,58 @@ private struct ReaderBottomChrome: View {
 
 }
 
+private struct TextBoxEditor: View {
+    let session: DocumentSession
+    let item: DocumentAnnotation
+    @Environment(\.dismiss) private var dismiss
+    @State private var text: String
+    @State private var size: Int
+    @State private var transparent: Bool
+
+    init(session: DocumentSession, item: DocumentAnnotation) {
+        self.session = session
+        self.item = item
+        let box = item.annotation
+        _text = State(initialValue: box.contents ?? "")
+        _size = State(initialValue: Int(min(96, TextBoxLayout.preferredSize(box)).rounded()))
+        _transparent = State(initialValue: TextBoxLayout.isTransparent(box))
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Text") {
+                    TextEditor(text: $text)
+                        .frame(minHeight: 86)
+                        .accessibilityLabel("Text box contents")
+                        .accessibilityIdentifier("box.contents")
+                }
+                Section {
+                    Stepper("Font size: \(size) pt", value: $size, in: 6...96)
+                    Toggle("Transparent background", isOn: $transparent)
+                } footer: {
+                    Text("Text shrinks to fit. Enlarge the box to use the full font size. Transparency also removes the border.")
+                }
+            }
+            .navigationTitle("Edit text box")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Apply") {
+                        session.editTextBox(item.annotation, text: text, size: CGFloat(size), transparent: transparent)
+                        dismiss()
+                    }
+                    .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .accessibilityIdentifier("box.apply")
+                }
+            }
+        }
+    }
+}
+
 private struct AnnotationEditingToolbar: View {
+    @State private var editingBox: DocumentAnnotation?
     @ObservedObject var session: DocumentSession
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -992,9 +1049,30 @@ private struct AnnotationEditingToolbar: View {
             }
         }
         .dynamicTypeSize(...DynamicTypeSize.accessibility5)
+        .sheet(item: $editingBox) { TextBoxEditor(session: session, item: $0) }
+        .overlay(alignment: .top) {
+            if session.selectedHasFittingText, let size = session.selectedAnnotation?.annotation.font?.pointSize, size < 6 {
+                Label("Small text. Enlarge the box.", systemImage: "exclamationmark.triangle")
+                    .font(.caption).padding(6).background(.regularMaterial, in: Capsule())
+                    .alignmentGuide(.top) { $0[.bottom] + 4 }
+                    .allowsHitTesting(false)
+            }
+        }
     }
 
-    private var modeLabel: some View {
+    @ViewBuilder private var modeLabel: some View {
+        if session.selectedIsTextBox {
+            Button { editingBox = session.selectedAnnotation } label: {
+                Image(systemName: "square.and.pencil").frame(width: 44, height: 44)
+            }
+            .accessibilityLabel("Edit text box")
+            .accessibilityIdentifier("reader.annotation.editText")
+        } else {
+            selectionTitle
+        }
+    }
+
+    private var selectionTitle: some View {
         Text(session.selectedAnnotation?.title ?? (session.isFormLayoutEditingEnabled ? "Edit form layout" : "Edit annotations"))
             .font(.subheadline.weight(.semibold))
             .foregroundStyle(FolikTheme.ink)
@@ -1022,13 +1100,19 @@ private struct AnnotationEditingToolbar: View {
             Button { session.moveSelectedAnnotation(horizontal: 12, vertical: 0) } label: {
                 Label("Move right", systemImage: "arrow.right")
             }
+            Section("Fine adjustment · 1 pt") {
+                Button("Nudge up") { session.moveSelectedAnnotation(horizontal: 0, vertical: 1) }
+                Button("Nudge down") { session.moveSelectedAnnotation(horizontal: 0, vertical: -1) }
+                Button("Nudge left") { session.moveSelectedAnnotation(horizontal: -1, vertical: 0) }
+                Button("Nudge right") { session.moveSelectedAnnotation(horizontal: 1, vertical: 0) }
+            }
         } label: {
             Image(systemName: "arrow.up.and.down.and.arrow.left.and.right")
                 .frame(width: 44, height: 44)
         }
         .buttonStyle(.bordered)
         .accessibilityLabel("Move selected annotation")
-        .accessibilityHint("Move in twelve-point steps")
+        .accessibilityHint("Move in twelve-point or one-point steps")
         .accessibilityIdentifier("reader.annotation.move")
     }
 

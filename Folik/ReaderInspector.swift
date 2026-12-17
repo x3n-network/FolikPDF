@@ -717,6 +717,7 @@ private struct FormNavigator: View {
                 }
 
                 if session.formMode == .fill {
+                    TapFillButton(session: session)
                     SignDocumentButton(session: session, close: close, capture: { signatureCaptureKind = .signature })
                     if session.formFields.isEmpty {
                         Button("Build a fillable form") { session.setFormMode(.build) }

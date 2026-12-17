@@ -5,7 +5,54 @@ import Foundation
 /// original objects and unknown catalog/form keys remain unchanged.
 nonisolated enum PDFAcroFormRepair {
     static func repair(_ data: Data) -> Data {
-        synchronizeWidgetValues(in: repairFieldTree(in: data))
+        synchronizeWidgetValues(in: repairFieldTree(in: repairAppearances(data)))
+    }
+
+    // PDFKit can omit /Length on uncompressed font programs and encode a
+    // FreeText default appearance as a name. Only touch its exact writer layout,
+    // with live xref entries and verified byte boundaries, never arbitrary streams.
+    private static func repairAppearances(_ data: Data) -> Data {
+        guard data.range(of: Data("<< /Length1 ".utf8)) != nil,
+              let source = String(data: data, encoding: .isoLatin1),
+              let trailer = finalTrailer(in: source), !trailer.isEncrypted,
+              trailer.startXRef < data.count else { return data }
+        let header = "xref\n0 \(trailer.size)\n"
+        let table = data.dropFirst(trailer.startXRef)
+        guard table.starts(with: header.utf8), trailer.size <= (table.count - header.utf8.count) / 20,
+              table.dropFirst(header.utf8.count + trailer.size * 20).drop(while: { $0 == 10 }).starts(with: "trailer".utf8),
+              table.range(of: Data("/Prev".utf8)) == nil else { return data }
+        var updates: [(Reference, String)] = []
+        let pattern = #"(?m)^(\d+) 0 obj\n(?=<< (?:/Length1 |/AP << /N |/AAPL:AKExtras << /AAPL:AKPDFAnnotationDictionary ))"#
+        for match in regex(pattern, in: source) {
+            guard let id = integer(match, group: 1, in: source), NSMaxRange(match.range) < trailer.startXRef, id > 0, id < trailer.size,
+                  table.dropFirst(header.utf8.count + id * 20).starts(with: String(format: "%010d 00000 n ", match.range.location).utf8)
+            else { continue }
+            let start = NSMaxRange(match.range)
+            let bytes = data[start..<trailer.startXRef]
+            let prefix = String(decoding: bytes.prefix(256), as: UTF8.self)
+            let ref = Reference(object: id, generation: 0)
+            if let font = regex(#"^<< /Length1 (\d+) >> \nstream\n"#, in: prefix).first,
+               let length = integer(font, group: 1, in: prefix), length > 0, length <= bytes.count - font.range.length {
+                let payload = bytes.dropFirst(font.range.length)
+                guard payload.dropFirst(length).starts(with: "\nendstream\nendobj\n".utf8),
+                      let program = String(data: payload.prefix(length), encoding: .isoLatin1) else { continue }
+                updates.append((ref, "<< /Length1 \(length) /Length \(length) >>\nstream\n\(program)\nendstream"))
+            } else if let end = bytes.prefix(262144).range(of: Data("\nendobj\n".utf8)),
+                      var body = String(data: data[start..<end.lowerBound], encoding: .isoLatin1),
+                      body.contains("/AP << /N "), body.hasSuffix("/Subtype /FreeText /F 4 >>") {
+                // PDFKit may write the nested Apple dictionary before the outer appearance.
+                let names = regex(#"\((?:\\.|[^()\\])*\)|/DA\s+(/[.A-Za-z0-9_-]+#2320[0-9.]+#2320Tf(?:#23200#2320g|(?:#2320[01]\.\d{3}){3}#2320rg))\s"#, in: body).filter { $0.range(at: 1).location != NSNotFound }
+                guard !names.isEmpty else { continue }
+                for name in names.reversed() {
+                    guard let range = Range(name.range(at: 1), in: body) else { continue }
+                    let value = body[range].replacingOccurrences(of: "#2320", with: " ")
+                    body.replaceSubrange(range, with: "(\(value))")
+                }
+                updates.append((ref, body))
+            }
+        }
+        guard !updates.isEmpty else { return data }
+        return appendIncrementalUpdate(updates, to: data, trailer: trailer, objects: [])
     }
 
     private static func repairFieldTree(in data: Data) -> Data {

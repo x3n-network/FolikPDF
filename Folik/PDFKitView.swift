@@ -82,6 +82,7 @@ struct PDFKitView: UIViewRepresentable {
         private let formAlignmentLayer = CAShapeLayer()
         private var transformStartPoint: CGPoint?
         private var transformStartBounds: CGRect?
+        private var transformStartFont: UIFont?
         private var isResizingAnnotation = false
         private var isFullScreen = false
         var readingTapEnabled = false
@@ -411,7 +412,17 @@ struct PDFKitView: UIViewRepresentable {
             case .began:
                 transformStartPoint = pagePoint
                 transformStartBounds = selected.annotation.bounds
-                isResizingAnnotation = session.selectedAnnotationCanResize && resizeHandleHitArea().contains(viewPoint)
+                transformStartFont = session.selectedHasFittingText ? selected.annotation.font : nil
+                // A pan begins after the finger has moved. Hit-test the original touch,
+                // not the point that crossed the recognition threshold.
+                let translation = gesture.translation(in: pdfView)
+                let origin = CGPoint(x: viewPoint.x - translation.x, y: viewPoint.y - translation.y)
+                let bounds = annotationViewBounds(selected.annotation, on: page)
+                let center = CGPoint(x: bounds.midX, y: bounds.midY)
+                let handle = resizeHandleHitArea()
+                let nearerHandle = hypot(origin.x - handle.midX, origin.y - handle.midY)
+                    < hypot(origin.x - center.x, origin.y - center.y)
+                isResizingAnnotation = session.selectedAnnotationCanResize && handle.contains(origin) && nearerHandle
             case .changed, .ended:
                 guard let startPoint = transformStartPoint, let startBounds = transformStartBounds else { return }
                 let delta = CGPoint(x: pagePoint.x - startPoint.x, y: pagePoint.y - startPoint.y)
@@ -420,7 +431,7 @@ struct PDFKitView: UIViewRepresentable {
                     // The visible handle is always bottom-right, even when the page is rotated.
                     let viewBounds = pdfView.convert(startBounds, from: page).standardized
                     let startViewPoint = pdfView.convert(startPoint, from: page)
-                    let minimumSide = 32 * pdfView.scaleFactor
+                    let minimumSide = session.minimumAnnotationSide * pdfView.scaleFactor
                     let resizedViewBounds = CGRect(
                         x: viewBounds.minX,
                         y: viewBounds.minY,
@@ -435,14 +446,18 @@ struct PDFKitView: UIViewRepresentable {
                     isResizingAnnotation ? proposedBounds : session.alignedFormBounds(proposedBounds, excluding: selected.annotation, on: page),
                     on: page,
                     minimumSize: isResizingAnnotation
-                        ? CGSize(width: 32, height: 32)
+                        ? CGSize(width: session.minimumAnnotationSide, height: session.minimumAnnotationSide)
                         : CGSize(width: 1, height: 1)
                 )
+                if isResizingAnnotation, let font = transformStartFont {
+                    selected.annotation.font = font
+                    if selected.annotation.bounds.size != startBounds.size { session.previewTextBoxResize() }
+                }
                 updateAnnotationSelectionOverlay()
                 updateFormAlignmentGuides(on: page, selected: selected.annotation)
                 if gesture.state == .ended {
                     formAlignmentLayer.path = nil
-                    session.commitSelectedAnnotationTransform(from: startBounds)
+                    session.commitSelectedAnnotationTransform(from: startBounds, originalFont: transformStartFont)
                     resetAnnotationTransform()
                     updateAnnotationSelectionOverlay()
                 }
@@ -450,6 +465,7 @@ struct PDFKitView: UIViewRepresentable {
                 formAlignmentLayer.path = nil
                 if let startBounds = transformStartBounds {
                     selected.annotation.bounds = startBounds
+                    if let font = transformStartFont { selected.annotation.font = font }
                 }
                 resetAnnotationTransform()
                 updateAnnotationSelectionOverlay()
@@ -494,7 +510,10 @@ struct PDFKitView: UIViewRepresentable {
             annotationSelectionLayer.path = UIBezierPath(roundedRect: viewBounds.insetBy(dx: -3, dy: -3), cornerRadius: 5).cgPath
             annotationSelectionLayer.isHidden = false
             if session.selectedAnnotationCanResize {
-                let handleBounds = CGRect(x: viewBounds.maxX - 8, y: viewBounds.maxY - 8, width: 16, height: 16)
+                // Keep the center available for moving even at fit-page zoom.
+                let offset = session.minimumAnnotationSide < 32 ? max(0, 24 - max(viewBounds.width, viewBounds.height) / 2) : 0
+                let handleBounds = CGRect(x: viewBounds.maxX - 8 + offset, y: viewBounds.maxY - 8 + offset,
+                                          width: 16, height: 16)
                 resizeHandleLayer.path = UIBezierPath(roundedRect: handleBounds, cornerRadius: 4).cgPath
                 resizeHandleLayer.isHidden = false
             } else {
@@ -514,6 +533,7 @@ struct PDFKitView: UIViewRepresentable {
         private func resetAnnotationTransform() {
             transformStartPoint = nil
             transformStartBounds = nil
+            transformStartFont = nil
             isResizingAnnotation = false
         }
 

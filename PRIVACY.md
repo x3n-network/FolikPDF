@@ -16,6 +16,8 @@ When the user creates a password-protected copy, Folik passes the confirmed pass
 
 ## Signatures and initials
 
+Tap to Fill saves unfinished answers, including any signatures used, in a protected local draft excluded from device backups. Draft recovery is disabled for encrypted PDFs. Folik checks that the document matches before restoring answers. Applying and saving the PDF, discarding answers, or deleting the document removes the draft.
+
 Reusable signatures and initials are stored as files in Folik's local app container using iOS data protection (`completeUnlessOpen`). Folik does not upload them. Removing Folik removes these saved assets unless they are restored as part of an operating-system device backup. A signature already placed in a PDF becomes part of that local document copy and is included when the user exports or shares the PDF.
 
 Folik never overwrites the original when preparing an editable, flattened, redacted, or sanitized export. Flattened copies remove interactive form and annotation objects after painting their visible content onto the pages. A sanitized copy rebuilds every page as an image so source metadata, selectable or hidden text, links, outlines, attachments, scripts/actions, and editable objects are not copied. This intentionally removes document accessibility text and invalidates existing digital signatures in the new copy.

@@ -542,6 +542,145 @@ final class DocumentSessionTests: XCTestCase {
         XCTAssertEqual(session.formFields.map(\.title), ["Name", "Name"])
     }
 
+    func testCaptionedRuleAndUnrelatedDivider() {
+        let fields = FormFieldSuggestionEngine.inferSuggestions(pageIndex: 0,
+            pageBounds: CGRect(x: 0, y: 0, width: 500, height: 500),
+            lines: [.init(text: "Volunteer Signature", normalizedBounds: CGRect(x: 0.1, y: 0.37, width: 0.31, height: 0.025)),
+                    .init(text: "Date", normalizedBounds: CGRect(x: 0.7, y: 0.37, width: 0.08, height: 0.025))],
+            rectangleBounds: [], rules: [CGRect(x: 50, y: 200, width: 400, height: 1),
+                                        CGRect(x: 30, y: 440, width: 180, height: 1)])
+        XCTAssertEqual(fields.map(\.kind), [.signature, .date])
+        XCTAssertTrue(fields.allSatisfy { $0.bounds.minY == 201 })
+    }
+
+    func testSerializedFontLength() {
+        let prefix = "%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n"
+        let body = prefix + "2 0 obj\n<< /Length1 4 >> \nstream\nABCD\nendstream\nendobj\n"
+        let xref = "xref\n0 3\n0000000000 65535 f \n0000000009 00000 n \n" + String(format: "%010d", prefix.utf8.count) + " 00000 n \n"
+        let pdf = body + xref + "trailer\n<< /Size 3 /Root 1 0 R >>\nstartxref\n\(body.utf8.count)\n%%EOF\n"
+        let fixed = PDFAcroFormRepair.repair(Data(pdf.utf8))
+        XCTAssertTrue(String(decoding: fixed, as: UTF8.self).contains("/Length 4"))
+        XCTAssertEqual(PDFAcroFormRepair.repair(fixed), fixed)
+        for invalid in [pdf.replacingOccurrences(of: "ABCD", with: "ABC"),
+                        pdf.replacingOccurrences(of: "/Size 3", with: "/Size 3 /Encrypt 3 0 R")] {
+            XCTAssertEqual(PDFAcroFormRepair.repair(Data(invalid.utf8)), Data(invalid.utf8))
+        }
+    }
+
+    func testTapFillManualSizeRoundTrip() throws {
+        let url = workspace.appendingPathComponent("ManualSize.pdf")
+        let bounds = CGRect(x: 0, y: 0, width: 320, height: 420)
+        try UIGraphicsPDFRenderer(bounds: bounds).pdfData { $0.beginPage() }.write(to: url)
+        let session = DocumentSession(item: PDFTestFixture.item(for: url))
+        let source = try XCTUnwrap(session.document)
+        var field = FormFieldSuggestion(pageIndex: 0, kind: .text, label: "Name",
+            bounds: CGRect(x: 20, y: 40, width: 200, height: 48), reason: "Manual")
+        field.tapTextSize = 20
+        field.tapInk = .blue
+        field.tapAlignment = .right
+        let draft = TapDraft(fields: [field], answers: [field.id: .text("Peggy Jay")], dates: [:], position: 0)
+        let restored = try JSONDecoder().decode(TapDraft.self, from: JSONEncoder().encode(draft))
+        XCTAssertEqual(restored.fields.first?.tapTextSize, 20)
+        XCTAssertTrue(session.applyTapFill(restored.fields, answers: restored.answers, source: source))
+        let reopened = try XCTUnwrap(PDFDocument(url: url))
+        let saved = try XCTUnwrap(reopened.page(at: 0)?.annotations.first)
+        let preview = XCTAttachment(image: try XCTUnwrap(reopened.page(at: 0)).thumbnail(of: CGSize(width: 640, height: 840), for: .cropBox))
+        preview.name = "Manual size saved PDF"
+        preview.lifetime = .keepAlways
+        add(preview)
+        XCTAssertEqual(saved.alignment, .right)
+        var blue: CGFloat = 0
+        XCTAssertTrue(try XCTUnwrap(saved.fontColor).getRed(nil, green: nil, blue: &blue, alpha: nil))
+        XCTAssertGreaterThan(blue, 0.8)
+        XCTAssertEqual(saved.contents, "Peggy Jay")
+        XCTAssertEqual(try XCTUnwrap(saved.font).pointSize, 20, accuracy: 0.1)
+        field.tapTextSize = nil
+        let auto = try XCTUnwrap(restored.answers[field.id]?.annotation(for: field))
+        XCTAssertEqual(auto.font?.pointSize, 16)
+    }
+
+    func testTapFillUsesAvailableLinesBeforeShrinking() throws {
+        let field = FormFieldSuggestion(pageIndex: 0, kind: .text, label: "Address",
+            bounds: CGRect(x: 10, y: 10, width: 150, height: 80), reason: "Manual")
+        let answer = TapAnswer.text("1234 River Road, Apartment 32, Springfield, Illinois 62701")
+        let mark = try XCTUnwrap(answer.annotation(for: field))
+        XCTAssertGreaterThanOrEqual(try XCTUnwrap(mark.font).pointSize, 12)
+        XCTAssertTrue(field.bounds.contains(mark.bounds))
+        XCTAssertGreaterThan(mark.bounds.height, 35)
+    }
+
+    func testCompactOptionsAndAlignment() throws {
+        let frame = CGRect(x: 0, y: 0, width: 300, height: 400)
+        let found = FormFieldSuggestionEngine.inferSuggestions(pageIndex: 0, pageBounds: frame,
+            lines: [.init(text: "Yes", normalizedBounds: CGRect(x: 0.14, y: 0.5, width: 0.1, height: 0.03))],
+            rectangleBounds: [CGRect(x: 30, y: 201, width: 9, height: 9)])
+        XCTAssertTrue(found.contains { $0.kind == .checkbox })
+        let field = FormFieldSuggestion(pageIndex: 0, kind: .text, label: "Email", bounds: frame, reason: "Detected box")
+        let mark = try XCTUnwrap(TapAnswer.text("Robin").annotation(for: field))
+        XCTAssertEqual(field.keyboard, .emailAddress)
+        var phone = field
+        phone.label = "Phone number"
+        XCTAssertEqual(phone.keyboard, .phonePad)
+        phone.label = "Zip code"
+        XCTAssertEqual(phone.keyboard, .numbersAndPunctuation)
+        XCTAssertLessThan(mark.bounds.height, 40)
+        XCTAssertEqual(mark.bounds.midY, frame.midY, accuracy: 1)
+    }
+
+    func testAutomaticLines() async throws {
+        for scanned in [false, true] {
+            let bounds = CGRect(x: 0, y: 0, width: 612, height: 792)
+            func draw() {
+                UIColor.white.setFill()
+                UIRectFill(bounds)
+                UIColor.black.setFill()
+                for (label, x, y, start, width) in [("Name:", 36, 100, 102, 192), ("Date:", 320, 100, 380, 128),
+                                                    ("Signature:", 36, 200, 140, 230), ("Email:", 36, 300, 110, 210)] {
+                    (label as NSString).draw(at: CGPoint(x: x, y: y - 19), withAttributes: [.font: UIFont.systemFont(ofSize: 17)])
+                    UIRectFill(CGRect(x: start, y: y, width: width, height: 1))
+                }
+                ("alex@example.org" as NSString).draw(at: CGPoint(x: 116, y: 281), withAttributes: [.font: UIFont.systemFont(ofSize: 16)])
+                UIRectFrame(CGRect(x: 40, y: 350, width: 20, height: 20))
+                ("Agree" as NSString).draw(at: CGPoint(x: 70, y: 350), withAttributes: [.font: UIFont.systemFont(ofSize: 18)])
+            }
+            let data = UIGraphicsPDFRenderer(bounds: bounds).pdfData { context in
+                context.beginPage()
+                if scanned { UIGraphicsImageRenderer(bounds: bounds).image { _ in draw() }.draw(in: bounds) }
+                else { draw() }
+            }
+            let found = try await FormFieldSuggestionEngine.suggestions(in: data)
+            XCTAssertEqual(found.count, 4, String(describing: found))
+            let url = workspace.appendingPathComponent("Tap-\(scanned).pdf")
+            try data.write(to: url)
+            let session = DocumentSession(item: PDFTestFixture.item(for: url))
+            let source = try XCTUnwrap(session.document)
+            let answers: [UUID: TapAnswer] = [
+                try XCTUnwrap(found.first { $0.kind == .text }).id: .text("Robin Lee"),
+                try XCTUnwrap(found.first { $0.kind == .checkbox }).id: .check,
+                try XCTUnwrap(found.first { $0.kind == .signature }).id: .signature(SignatureAsset(kind: .signature, strokes: [], typedText: "Robin Lee"))
+            ]
+            XCTAssertTrue(session.applyTapFill(found, answers: answers, source: source))
+            XCTAssertFalse(session.applyTapFill(found, answers: answers, source: source))
+            let saved = try XCTUnwrap(PDFDocument(url: url))
+            let page = try XCTUnwrap(saved.page(at: 0))
+            XCTAssertEqual(page.annotations.count, 3)
+            XCTAssertTrue(page.annotations.contains { $0.userName == "Folik Signature" })
+            XCTAssertTrue(page.annotations.contains { $0.type == "Ink" })
+            let raster = XCTAttachment(image: page.thumbnail(of: CGSize(width: 1000, height: 1294), for: .cropBox))
+            raster.lifetime = .keepAlways
+            add(raster)
+            session.undoAnnotationAction()
+            XCTAssertTrue(session.annotations.isEmpty)
+            session.redoAnnotationAction()
+            XCTAssertEqual(session.annotations.count, 3)
+            XCTAssertTrue(found.contains { abs($0.bounds.minX - 102) < 3 && abs($0.bounds.width - 192) < 4 && abs($0.bounds.minY - 692) < 3 })
+            XCTAssertTrue(found.contains { $0.kind == .date && abs($0.bounds.width - 128) < 4 })
+            XCTAssertTrue(found.contains { $0.kind == .signature && abs($0.bounds.width - 230) < 4 })
+            XCTAssertTrue(found.contains { $0.kind == .checkbox })
+            XCTAssertFalse(found.contains { $0.bounds.contains(CGPoint(x: 145, y: 501)) })
+        }
+    }
+
     func testFormFieldSuggestionsInferBoxesLabelsAndCheckboxes() {
         let pageBounds = CGRect(x: 0, y: 0, width: 612, height: 792)
         let lines = [
@@ -716,6 +855,131 @@ final class DocumentSessionTests: XCTestCase {
         XCTAssertTrue(session.annotations.isEmpty)
         session.undoAnnotationAction()
         XCTAssertEqual(session.annotations.count, 1)
+    }
+
+    func testSmallFormControlsAndLongSignature() throws {
+        let url = workspace.appendingPathComponent("Fit.pdf")
+        try PDFTestFixture.write(to: url, pages: ["Review"])
+        let session = DocumentSession(item: PDFTestFixture.item(for: url))
+        let page = try XCTUnwrap(session.document?.page(at: 0))
+        session.beginFormFieldPlacement(.checkbox, label: "Agree", isRequired: false)
+        session.placeAnnotation(pageIndex: 0, point: CGPoint(x: 40, y: 400))
+        let check = try XCTUnwrap(session.formFields.first?.annotation)
+        session.beginFormLayoutEditing()
+        session.selectAnnotation(check, pageIndex: 0)
+        session.resizeSelectedAnnotation(by: -10)
+        XCTAssertLessThan(check.bounds.width, 30)
+        session.beginFormFieldPlacement(.text, label: "Email", isRequired: false)
+        session.placeAnnotation(pageIndex: 0, point: CGPoint(x: 300, y: 300))
+        let field = try XCTUnwrap(session.formFields.first { $0.kind == .text })
+        let email = "alexandra.williams-johnson@northwest-example.org"
+        field.annotation.widgetStringValue = email
+        session.noteFormEditing()
+        XCTAssertLessThan((email as NSString).size(withAttributes: [.font: try XCTUnwrap(field.annotation.font)]).width, field.annotation.bounds.width)
+        let name = "Alexandra Williams-Johnson Rodriguez"
+        session.beginSignaturePlacement(SignatureAsset(kind: .signature, strokes: [], typedText: name))
+        session.placeAnnotation(pageIndex: 0, point: CGPoint(x: 300, y: 200))
+        let signature = try XCTUnwrap(page.annotations.last)
+        session.beginAnnotationEditing()
+        session.selectAnnotation(signature, pageIndex: 0)
+        session.resizeSelectedAnnotation(by: -10)
+        XCTAssertLessThan((name as NSString).size(withAttributes: [.font: try XCTUnwrap(signature.font)]).width, signature.bounds.width)
+        let reopened = try XCTUnwrap(PDFDocument(url: url)?.page(at: 0))
+        XCTAssertTrue(reopened.annotations.contains { $0.widgetStringValue == email })
+        let shot = XCTAttachment(image: reopened.thumbnail(of: CGSize(width: 1224, height: 1584), for: .cropBox))
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+
+    func testTransparentTextEditsSurviveResizeUndoAndReopen() throws {
+        let url = workspace.appendingPathComponent("Transparent.pdf")
+        let rect = CGRect(x: 0, y: 0, width: 612, height: 792)
+        try UIGraphicsPDFRenderer(bounds: rect).writePDF(to: url) { context in
+            context.beginPage()
+            context.cgContext.setFillColor(UIColor.yellow.cgColor)
+            context.cgContext.fill(rect)
+        }
+        let session = DocumentSession(item: PDFTestFixture.item(for: url))
+        let page = try XCTUnwrap(session.document?.page(at: 0))
+        session.beginAnnotationPlacement(.textBox, text: "Original address")
+        session.placeAnnotation(pageIndex: 0, point: CGPoint(x: 300, y: 400))
+        let box = try XCTUnwrap(page.annotations.first)
+        session.beginAnnotationEditing()
+        session.selectAnnotation(box, pageIndex: 0)
+        session.editTextBox(box, text: "12 Birch St", size: 12, transparent: true)
+        XCTAssertEqual(box.font?.pointSize, 12)
+        XCTAssertEqual(box.color.cgColor.alpha, 0)
+        session.undoAnnotationAction()
+        XCTAssertEqual(box.contents, "Original address")
+        XCTAssertEqual(box.border?.lineWidth, 1)
+        session.redoAnnotationAction()
+        session.resizeSelectedAnnotation(by: 5)
+        session.moveSelectedAnnotation(horizontal: 1, vertical: 0)
+        XCTAssertEqual(box.bounds.midX, 301, accuracy: 0.01)
+        let saved = try XCTUnwrap(PDFDocument(url: url)?.page(at: 0)?.annotations.first)
+        XCTAssertEqual(saved.contents, "12 Birch St")
+        XCTAssertEqual(saved.font?.pointSize, 12)
+        XCTAssertEqual(TextBoxLayout.preferredSize(saved), 12)
+        let bitmap = try XCTUnwrap(CGContext(data: nil, width: 612, height: 792, bitsPerComponent: 8,
+            bytesPerRow: 612 * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        let reopened = try XCTUnwrap(PDFDocument(url: url))
+        try XCTUnwrap(reopened.page(at: 0)).draw(with: .mediaBox, to: bitmap)
+        let pixels = try XCTUnwrap(bitmap.data).assumingMemoryBound(to: UInt8.self)
+        let offset = (392 * 612 + Int(saved.bounds.maxX - 5)) * 4
+        XCTAssertGreaterThan(pixels[offset], 220)
+        XCTAssertGreaterThan(pixels[offset + 1], 220)
+        XCTAssertLessThan(pixels[offset + 2], 40)
+        XCTAssertTrue(TextBoxLayout.isTransparent(saved))
+        XCTAssertEqual(saved.border?.lineWidth ?? 0, 0)
+    }
+
+    func testCompactTextBoxFitsAfterResizeAndReopen() throws {
+        let url = workspace.appendingPathComponent("Compact.pdf")
+        try PDFTestFixture.write(to: url, pages: ["Review"])
+        let session = DocumentSession(item: PDFTestFixture.item(for: url))
+        let page = try XCTUnwrap(session.document?.page(at: 0))
+        session.beginAnnotationPlacement(.textBox, text: "OK")
+        session.placeAnnotation(pageIndex: 0, point: CGPoint(x: 100, y: 500))
+        let short = try XCTUnwrap(page.annotations.first)
+        XCTAssertLessThan(short.bounds.width, 48)
+        XCTAssertLessThan(short.bounds.height, 32)
+
+        let text = "Please check the attached details before signing.\nLine two\nLine three\nLine four\nFinal gyp"
+        session.beginAnnotationPlacement(.textBox, text: text)
+        session.placeAnnotation(pageIndex: 0, point: .zero)
+        let box = try XCTUnwrap(page.annotations.last)
+        let original = box.bounds
+        XCTAssertGreaterThan(original.height, 76)
+        session.beginAnnotationEditing()
+        session.selectAnnotation(short, pageIndex: 0)
+        session.resizeSelectedAnnotation(by: -5)
+        XCTAssertLessThan(short.bounds.width, 32)
+        XCTAssertLessThan(short.bounds.height, 22)
+        XCTAssertLessThan(try XCTUnwrap(short.font).pointSize, 16)
+        session.undoAnnotationAction()
+        XCTAssertEqual(short.font?.pointSize, 16)
+        session.redoAnnotationAction()
+        XCTAssertLessThan(try XCTUnwrap(short.font).pointSize, 16)
+        session.resizeSelectedAnnotation(by: 5)
+        XCTAssertEqual(short.font?.pointSize, 16)
+        session.resizeSelectedAnnotation(by: -5)
+        session.selectAnnotation(box, pageIndex: 0)
+        session.resizeSelectedAnnotation(by: -10)
+        XCTAssertLessThan(box.bounds.width, original.width)
+        let reopened = try XCTUnwrap(PDFDocument(url: url))
+        let saved = try XCTUnwrap(reopened.page(at: 0)?.annotations.last)
+        XCTAssertEqual(saved.contents, text)
+        XCTAssertTrue(page.bounds(for: .cropBox).contains(saved.bounds))
+        let font = try XCTUnwrap(saved.font)
+        let required = (text as NSString).boundingRect(
+            with: CGSize(width: saved.bounds.width - 4, height: .greatestFiniteMagnitude),
+            options: .usesLineFragmentOrigin, attributes: [.font: font], context: nil
+        )
+        XCTAssertGreaterThanOrEqual(saved.bounds.height, required.height + 4)
+        let image = try XCTUnwrap(reopened.page(at: 0)).thumbnail(of: CGSize(width: 1224, height: 1584), for: .cropBox)
+        let attachment = XCTAttachment(image: image)
+        attachment.lifetime = .keepAlways
+        add(attachment)
     }
 
     func testNotesTextBoxesAndShapesPersistAfterPlacement() throws {

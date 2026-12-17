@@ -411,7 +411,9 @@ final class FolikUITests: XCTestCase {
         XCTAssertTrue(app.buttons["reader.form.suggest"].waitForExistence(timeout: 3))
         app.buttons["reader.form.suggest"].tap()
 
-        XCTAssertTrue(app.navigationBars["Suggested Fields"].waitForExistence(timeout: 20))
+        let ready = app.navigationBars["Suggested Fields"].waitForExistence(timeout: 20)
+        if !ready { capture("suggestion failure", in: app) }
+        XCTAssertTrue(ready)
         let preview = app.descendants(matching: .any)["reader.form.suggestionPreview"]
         XCTAssertTrue(preview.waitForExistence(timeout: 5))
         capture("suggestions-on-page", in: app)
@@ -1319,6 +1321,228 @@ final class FolikUITests: XCTestCase {
         XCTAssertTrue(app.buttons["appLock.unlock"].exists)
         XCTAssertFalse(app.buttons["library.settings"].isHittable)
         XCTAssertFalse(app.buttons["library.document.Folik UI Test.pdf"].isHittable)
+    }
+
+    func testManualTapRecovery() {
+        let app = XCUIApplication()
+        let open = ["--open-first-document", "--open-forms-panel"]
+        app.launchArguments = ["--ui-test-fixture", "--tap-fill-fixture"] + open
+        let answer = app.textFields["tapFill.answer"]
+        func start() {
+            app.launch()
+            if !app.launchArguments.contains("--ui-test-fixture") {
+                let document = app.buttons["library.document.Folik UI Test.pdf"]
+                XCTAssertTrue(document.waitForExistence(timeout: 10))
+                document.tap()
+                let fill = app.buttons["reader.fill"]
+                XCTAssertTrue(fill.waitForExistence(timeout: 8))
+                fill.tap()
+            }
+            let button = app.buttons["tapFill.start"]
+            XCTAssertTrue(button.waitForExistence(timeout: 8))
+            button.tap()
+            XCTAssertTrue(answer.waitForExistence(timeout: 15))
+        }
+        start()
+        let page = app.descendants(matching: .any)["tapFill.preview"].textViews.firstMatch
+        page.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.62)).tap()
+        XCTAssertTrue(app.staticTexts["Added text"].waitForExistence(timeout: 4))
+        answer.tap()
+        answer.typeText("Test 42")
+        XCTAssertEqual(answer.value as? String, "Test 42")
+        app.terminate()
+        app.launchArguments = []
+        start()
+        XCTAssertEqual(answer.value as? String, "Test 42")
+        let size = app.buttons["tapFill.size"]
+        XCTAssertTrue(size.waitForExistence(timeout: 3))
+        size.tap()
+        app.buttons["20 pt"].tap()
+        XCTAssertTrue(size.label.contains("20 pt"))
+        let expand = app.buttons["tapFill.expand"]
+        XCTAssertTrue(expand.waitForExistence(timeout: 3))
+        expand.tap()
+        XCTAssertTrue(expand.waitForNonExistence(timeout: 3))
+        app.buttons["tapFill.adjust"].tap()
+        app.buttons["Right"].tap()
+        app.steppers.firstMatch.buttons["Increment"].tap()
+        capture("Field adjustments", in: app)
+        app.buttons["tapFill.adjust"].tap()
+        app.buttons["tapFill.review"].tap()
+        XCTAssertTrue(answer.waitForNonExistence(timeout: 3))
+        capture("Recovered review", in: app)
+        app.buttons["tapFill.edit"].tap()
+        app.buttons["tapFill.unanswered"].tap()
+        XCTAssertTrue(app.staticTexts["Name"].waitForExistence(timeout: 3))
+        app.buttons["tapFill.adjust"].tap()
+        app.buttons["Text field"].tap()
+        app.buttons["Date field"].tap()
+        capture("Date selected", in: app)
+        XCTAssertTrue(app.buttons["Today"].waitForExistence(timeout: 3))
+        app.buttons["tapFill.adjust"].tap()
+        app.buttons["Remove"].tap()
+        app.buttons["Remove field"].tap()
+        XCTAssertTrue(app.buttons["Today"].waitForExistence(timeout: 3))
+        app.buttons["tapFill.apply"].tap()
+        XCTAssertTrue(answer.waitForNonExistence(timeout: 5))
+    }
+
+    func testTapPreferredSizeAfterRelaunch() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-test-fixture", "--tap-fill-fixture", "--open-first-document", "--open-forms-panel"]
+        let size = app.buttons["tapFill.size"]
+        func open() {
+            app.launch()
+            XCTAssertTrue(app.buttons["tapFill.start"].waitForExistence(timeout: 8))
+            app.buttons["tapFill.start"].tap()
+            XCTAssertTrue(size.waitForExistence(timeout: 15))
+        }
+        open()
+        size.tap()
+        app.buttons["12 pt"].tap()
+        app.buttons["tapFill.format"].tap()
+        app.buttons["Use 12 pt for new forms"].tap()
+        app.terminate()
+        open()
+        XCTAssertTrue(size.label.contains("12 pt"))
+        size.tap()
+        app.buttons["Auto"].tap()
+        app.buttons["tapFill.format"].tap()
+        app.buttons["Use Auto for new forms"].tap()
+    }
+
+    func testTapFormattingAndHistory() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-test-fixture", "--tap-fill-fixture", "--open-first-document", "--open-forms-panel"]
+        app.launch()
+        XCTAssertTrue(app.buttons["tapFill.start"].waitForExistence(timeout: 8))
+        app.buttons["tapFill.start"].tap()
+        let size = app.buttons["tapFill.size"]
+        XCTAssertTrue(size.waitForExistence(timeout: 15))
+        let format = app.buttons["tapFill.format"]
+        XCTAssertTrue(format.exists)
+        XCTAssertFalse(app.buttons["tapFill.undo"].isEnabled)
+        size.tap()
+        app.buttons["14 pt"].tap()
+        format.tap()
+        app.buttons["Right"].tap()
+        format.tap()
+        app.buttons["Blue"].tap()
+        XCTAssertTrue(format.label.contains("Right"))
+        XCTAssertTrue(format.label.contains("Blue"))
+        capture("Formatted field", in: app)
+        format.tap()
+        app.buttons["Apply size to all"].tap()
+        app.buttons["tapFill.next"].tap()
+        XCTAssertTrue(size.label.contains("14 pt"))
+        app.buttons["tapFill.undo"].tap()
+        app.buttons["tapFill.next"].tap()
+        XCTAssertTrue(size.label.contains("Auto"))
+        app.buttons["tapFill.redo"].tap()
+        XCTAssertTrue(size.label.contains("14 pt"))
+        app.buttons["Today"].tap()
+        app.buttons["tapFill.review"].tap()
+        XCTAssertTrue(app.buttons["tapFill.blanks"].waitForExistence(timeout: 3))
+        capture("Completion summary", in: app)
+        app.buttons["tapFill.blanks"].tap()
+        app.buttons["Name · Page 1"].tap()
+        XCTAssertTrue(app.textFields["tapFill.answer"].exists)
+    }
+
+    func testTapToFill() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-test-fixture", "--tap-fill-fixture", "--open-first-document", "--open-forms-panel"]
+        app.launch()
+        let start = app.buttons["tapFill.start"]
+        XCTAssertTrue(start.waitForExistence(timeout: 6))
+        start.tap()
+        let answer = app.textFields["tapFill.answer"]
+        XCTAssertTrue(answer.waitForExistence(timeout: 15))
+        let preview = app.descendants(matching: .any)["tapFill.preview"]
+        let page = preview.textViews.firstMatch
+        XCTAssertTrue(page.waitForExistence(timeout: 4))
+        let square = page.coordinate(withNormalizedOffset: CGVector(dx: 60.0 / 612, dy: 390.0 / 792))
+        square.tap()
+        XCTAssertTrue(app.buttons["tapFill.check"].waitForExistence(timeout: 3))
+        XCTAssertEqual(app.buttons["tapFill.check"].label, "Uncheck")
+        square.tap()
+        XCTAssertEqual(app.buttons["tapFill.check"].label, "Check")
+        page.coordinate(withNormalizedOffset: CGVector(dx: 300.0 / 612, dy: 140.0 / 792)).tap()
+        XCTAssertTrue(answer.waitForExistence(timeout: 3))
+        answer.tap()
+        answer.typeText("Robin Lee")
+        app.buttons["tapFill.next"].tap()
+        app.buttons["Today"].tap()
+        app.buttons["tapFill.next"].tap()
+        XCTAssertTrue(app.buttons["tapFill.sign"].exists)
+        app.buttons["tapFill.next"].tap()
+        app.buttons["tapFill.check"].tap()
+        capture("Detected answers", in: app)
+        app.buttons["tapFill.apply"].tap()
+        XCTAssertTrue(start.waitForExistence(timeout: 5))
+    }
+
+    func testEditCompactBox() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-test-fixture", "--open-first-document", "--start-annotation-editing",
+                               "--add-editable-test-annotation", "--test-text-box", "--select-first-annotation"]
+        app.launch()
+        let edit = app.buttons["reader.annotation.editText"]
+        XCTAssertTrue(edit.waitForExistence(timeout: 5))
+        guard edit.exists else { return }
+        edit.tap()
+        let text = app.textViews["box.contents"]
+        XCTAssertTrue(text.waitForExistence(timeout: 3))
+        XCTAssertEqual(text.value as? String, "OK")
+        text.tap()
+        text.typeText("!")
+        let edited = text.value as? String
+        XCTAssertTrue(["!OK", "O!K", "OK!"].contains(edited ?? ""))
+        app.buttons["box.apply"].tap()
+        XCTAssertTrue(edit.waitForExistence(timeout: 3))
+        app.buttons["reader.annotation.move"].tap()
+        let nudge = app.buttons["Nudge right"]
+        nudge.tap()
+        XCTAssertTrue(nudge.waitForNonExistence(timeout: 4))
+        XCTAssertTrue(edit.wait(for: \.isHittable, toEqual: true, timeout: 4))
+        edit.tap()
+        XCTAssertTrue(text.waitForExistence(timeout: 3))
+        XCTAssertEqual(text.value as? String, edited)
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+
+    func testCompactBoxMoveAndResize() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-test-fixture", "--open-first-document", "--start-annotation-editing",
+                               "--add-editable-test-annotation", "--test-text-box", "--select-first-annotation"]
+        app.launch()
+        XCTAssertTrue(app.buttons["reader.annotation.editText"].waitForExistence(timeout: 5))
+        let pdf = app.descendants(matching: .any)["reader.pdf"]
+        func geometry() throws -> [Double] {
+            let value = try XCTUnwrap(pdf.value as? String)
+            let numbers = value.split(whereSeparator: { !$0.isNumber }).compactMap { Double($0) }
+            return try XCTUnwrap(numbers.count == 4 ? numbers : nil, value)
+        }
+        let frame = pdf.textViews.firstMatch.children(matching: .other).firstMatch.frame
+        func center(_ dimensions: [Double]) -> XCUICoordinate {
+            app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(
+                dx: frame.minX + frame.width * dimensions[2] / 100,
+                dy: frame.maxY - frame.height * dimensions[3] / 100))
+        }
+        let before = try geometry()
+        let start = center(before)
+        start.press(forDuration: 0.15, thenDragTo: start.withOffset(CGVector(dx: 60, dy: 60)))
+        let moved = try geometry()
+        XCTAssertEqual(before.prefix(2), moved.prefix(2))
+        XCTAssertGreaterThan(moved[2], before[2])
+        XCTAssertLessThan(moved[3], before[3])
+        let handle = center(moved).withOffset(CGVector(dx: 24, dy: 24))
+        handle.press(forDuration: 0.15, thenDragTo: handle.withOffset(CGVector(dx: 55, dy: 30)))
+        let resized = try geometry()
+        XCTAssertGreaterThan(resized[0], moved[0])
+        XCTAssertGreaterThan(resized[1], moved[1])
     }
 
     func testAnnotationEditingOffersAccessibleMovementControls() {

@@ -179,7 +179,7 @@ struct AnnotationPlacement: Equatable {
     var icon: String { stamp?.icon ?? kind.icon }
 }
 
-nonisolated enum FormFieldPlacementKind: String, CaseIterable, Identifiable, Sendable {
+nonisolated enum FormFieldPlacementKind: String, Codable, CaseIterable, Identifiable, Sendable {
     case text
     case multilineText
     case checkbox
@@ -225,12 +225,99 @@ struct FormFieldPlacement: Equatable {
     let isRequired: Bool
 }
 
+enum TextBoxLayout {
+    static let defaultFont = UIFont.systemFont(ofSize: 16)
+    static let padding: CGFloat = 8
+
+    static func measure(_ text: String, font: UIFont, width: CGFloat) -> CGSize {
+        let rect = (text as NSString).boundingRect(
+            with: CGSize(width: max(1, width - padding), height: .greatestFiniteMagnitude),
+            options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: [.font: font], context: nil
+        )
+        return CGSize(width: ceil(rect.width) + padding, height: ceil(rect.height) + padding)
+    }
+
+    static func initialSize(_ text: String, on page: PDFPage) -> CGSize {
+        let limit = page.bounds(for: .cropBox).size
+        let natural = measure(text, font: defaultFont, width: .greatestFiniteMagnitude)
+        let width = min(max(24, natural.width), 230, limit.width)
+        let wrapped = measure(text, font: defaultFont, width: width)
+        return CGSize(width: width, height: min(wrapped.height, limit.height))
+    }
+
+    static let preferredSizeKey = PDFAnnotationKey(rawValue: "FolikPreferredSize")
+
+    static func isTransparent(_ box: PDFAnnotation) -> Bool {
+        // PDFKit drops /C when writing clear fill and may return an opaque default color on read.
+        (box.border?.lineWidth ?? 0) == 0 && (box.value(forAnnotationKey: .color) == nil || box.color.cgColor.alpha == 0)
+    }
+
+    static func preferredSize(_ box: PDFAnnotation) -> CGFloat {
+        if box.userName == "Folik Signature" { return 32 }
+        if box.userName == "Folik Initials" { return 28 }
+        if let size = box.value(forAnnotationKey: preferredSizeKey) as? NSNumber {
+            return min(96, max(6, CGFloat(size.doubleValue)))
+        }
+        return max(defaultFont.pointSize, box.font?.pointSize ?? 0)
+    }
+
+    static func fitField(_ field: FormField) {
+        guard field.isAuthoredByFolik, field.isEditable, [.text, .multilineText].contains(field.kind) else { return }
+        fit(field.annotation, value: field.value, singleLine: field.kind == .text, maximum: 16)
+    }
+
+    static func fit(_ box: PDFAnnotation, value: String? = nil, singleLine: Bool = false, maximum: CGFloat? = nil) {
+        guard let text = value ?? box.contents else { return }
+        let font = box.font ?? defaultFont
+        let size = box.bounds.size
+        func fits(_ points: CGFloat) -> Bool {
+            let required = measure(text, font: font.withSize(points), width: singleLine ? .greatestFiniteMagnitude : size.width)
+            return required.width <= size.width && required.height <= size.height
+        }
+        var upper = maximum ?? preferredSize(box)
+        if fits(upper) {
+            if box.font?.pointSize != upper { box.font = font.withSize(upper) }
+            return
+        }
+        var lower: CGFloat = 0.5
+        for _ in 0..<10 {
+            let mid = (lower + upper) / 2
+            if fits(mid) { lower = mid } else { upper = mid }
+        }
+        if box.font?.pointSize != lower { box.font = font.withSize(lower) }
+    }
+}
+
 private struct AnnotationGeometry {
+    var font: UIFont? = nil
     let bounds: CGRect
     let paths: [UIBezierPath]
 }
 
+private struct TextBoxSnapshot {
+    let contents: String?
+    let font: UIFont?
+    let preferred: NSNumber?
+    let background: UIColor?
+
+    init(_ box: PDFAnnotation) {
+        contents = box.contents
+        font = box.font
+        preferred = box.value(forAnnotationKey: TextBoxLayout.preferredSizeKey) as? NSNumber
+        background = box.backgroundColor
+    }
+
+    func restore(_ box: PDFAnnotation) {
+        box.contents = contents
+        box.font = font
+        box.backgroundColor = background
+        if let preferred { box.setValue(preferred, forAnnotationKey: TextBoxLayout.preferredSizeKey) }
+        else { box.removeValue(forAnnotationKey: TextBoxLayout.preferredSizeKey) }
+    }
+}
+
 private struct AnnotationStyle {
+    let text: TextBoxSnapshot?
     let color: UIColor
     let interiorColor: UIColor?
     let fontColor: UIColor?
@@ -905,6 +992,29 @@ final class DocumentSession: NSObject, ObservableObject, PDFDocumentDelegate {
         return proposed.offsetBy(dx: abs(dx) <= 6 ? dx : 0, dy: abs(dy) <= 6 ? dy : 0)
     }
 
+    var canTapToFill: Bool {
+        guard let document else { return false }
+        return !isLocked && document.allowsCommenting && document.allowsFormFieldEntry && formFields.isEmpty
+    }
+
+    func applyTapFill(_ fields: [FormFieldSuggestion], answers: [UUID: TapAnswer], source: PDFDocument) -> Bool {
+        guard canTapToFill, source === document else { return false }
+        var actions: [AnnotationHistoryAction] = []
+        for field in fields {
+            guard let answer = answers[field.id] else { continue }
+            guard let page = source.page(at: field.pageIndex), page.bounds(for: .cropBox).contains(field.bounds),
+                  !page.annotations.contains(where: { $0.bounds.intersects(field.bounds.insetBy(dx: 1, dy: 1)) }),
+                  let annotation = answer.annotation(for: field) else { return false }
+            actions.append(.added(annotation, pageIndex: field.pageIndex))
+        }
+        guard !actions.isEmpty, actions.count == answers.count else { return false }
+        let action = AnnotationHistoryAction.batch(actions)
+        apply(action)
+        recordAnnotationAction(action)
+        finishAnnotationGeometryChange()
+        return true
+    }
+
     func suggestFormFields() async throws -> [FormFieldSuggestion] {
         guard let data = document?.dataRepresentation(), !isLocked, canFillForms else {
             throw PDFProcessingError.protected
@@ -1036,7 +1146,8 @@ final class DocumentSession: NSObject, ObservableObject, PDFDocumentDelegate {
     }
 
     func selectedAnnotationUsesColor(_ color: InkColor) -> Bool {
-        guard let annotationColor = selectedAnnotation?.annotation.color else { return false }
+        guard let box = selectedAnnotation?.annotation else { return false }
+        let annotationColor = selectedHasFittingText ? (box.fontColor ?? box.color) : box.color
         return Self.colorsMatch(annotationColor, color.uiColor)
     }
 
@@ -1048,7 +1159,7 @@ final class DocumentSession: NSObject, ObservableObject, PDFDocumentDelegate {
         else { return }
         let annotation = selectedAnnotation.annotation
         let originalStyle = annotationStyle(for: annotation)
-        annotation.color = color.uiColor
+        if !selectedHasFittingText { annotation.color = color.uiColor }
 
         switch annotation.type?.lowercased() {
         case "square", "circle":
@@ -1091,12 +1202,54 @@ final class DocumentSession: NSObject, ObservableObject, PDFDocumentDelegate {
         finishAnnotationStyleChange()
     }
 
-    func commitSelectedAnnotationTransform(from originalBounds: CGRect) {
+    func editTextBox(_ box: PDFAnnotation, text: String, size: CGFloat, transparent: Bool) {
+        guard selectedIsTextBox, let selectedAnnotation, selectedAnnotation.annotation === box,
+              !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        let before = annotationStyle(for: box)
+        box.contents = text
+        box.setValue(NSNumber(value: Double(size)), forAnnotationKey: TextBoxLayout.preferredSizeKey)
+        if transparent != (TextBoxLayout.isTransparent(box)) {
+            box.color = transparent ? .clear : inkColor.uiColor
+            box.backgroundColor = transparent ? .clear : .white
+            let border = PDFBorder()
+            border.lineWidth = transparent ? 0 : 1
+            box.border = border
+        }
+        TextBoxLayout.fit(box)
+        recordAnnotationAction(.styled(box, pageIndex: selectedAnnotation.pageIndex, from: before, to: annotationStyle(for: box)))
+        finishAnnotationStyleChange()
+    }
+
+    var selectedIsTextBox: Bool {
+        guard let box = selectedAnnotation?.annotation else { return false }
+        return box.type?.lowercased() == "freetext" && box.userName != "Folik Signature" && box.userName != "Folik Initials"
+    }
+
+    var minimumAnnotationSide: CGFloat {
+        if selectedIsTextBox || selectedAuthoredFormField != nil { return 10 }
+        return 32
+    }
+
+    var selectedHasFittingText: Bool {
+        selectedAnnotation?.annotation.type?.lowercased() == "freetext" || selectedAuthoredFormField?.kind == .text || selectedAuthoredFormField?.kind == .multilineText
+    }
+
+    func previewTextBoxResize() {
+        if let field = selectedAuthoredFormField {
+            TextBoxLayout.fitField(field)
+        } else if let box = selectedAnnotation?.annotation, selectedHasFittingText {
+            TextBoxLayout.fit(box, singleLine: !selectedIsTextBox)
+        }
+    }
+
+    func commitSelectedAnnotationTransform(from originalBounds: CGRect, originalFont: UIFont? = nil) {
         guard
             let selectedAnnotation,
             selectedAnnotation.annotation.bounds != originalBounds
         else { return }
+        let resizingText = selectedHasFittingText && originalBounds.size != selectedAnnotation.annotation.bounds.size
         let originalGeometry = AnnotationGeometry(
+            font: resizingText ? (originalFont ?? selectedAnnotation.annotation.font) : nil,
             bounds: originalBounds,
             paths: copiedPaths(from: selectedAnnotation.annotation)
         )
@@ -1108,7 +1261,9 @@ final class DocumentSession: NSObject, ObservableObject, PDFDocumentDelegate {
             )
             replacePaths(on: selectedAnnotation.annotation, with: transformedPaths)
         }
+        if resizingText { previewTextBoxResize() }
         let updatedGeometry = AnnotationGeometry(
+            font: resizingText ? selectedAnnotation.annotation.font : nil,
             bounds: selectedAnnotation.annotation.bounds,
             paths: copiedPaths(from: selectedAnnotation.annotation)
         )
@@ -1145,11 +1300,11 @@ final class DocumentSession: NSObject, ObservableObject, PDFDocumentDelegate {
             let page = document?.page(at: selectedAnnotation.pageIndex)
         else { return }
         let originalBounds = selectedAnnotation.annotation.bounds
-        let proposedBounds = originalBounds.insetBy(dx: -amount, dy: -amount)
+        let step = minimumAnnotationSide < 32 ? min(5, max(-5, amount)) : amount
+        let size = CGSize(width: max(minimumAnnotationSide, originalBounds.width + 2 * step),
+                          height: max(minimumAnnotationSide, originalBounds.height + 2 * step))
         selectedAnnotation.annotation.bounds = clampedBounds(
-            proposedBounds,
-            on: page,
-            minimumSize: CGSize(width: 32, height: 32)
+            size: size, centeredAt: CGPoint(x: originalBounds.midX, y: originalBounds.midY), on: page
         )
         commitSelectedAnnotationTransform(from: originalBounds)
     }
@@ -1286,6 +1441,7 @@ final class DocumentSession: NSObject, ObservableObject, PDFDocumentDelegate {
     func noteFormEditing() {
         guard !formFields.isEmpty else { return }
         refreshFormValues()
+        for field in formFields { TextBoxLayout.fitField(field) }
         if currentFormValues() != savedFormValues { isModified = true }
     }
 
@@ -1521,12 +1677,13 @@ final class DocumentSession: NSObject, ObservableObject, PDFDocumentDelegate {
             annotation.contents = placement.text
         case .textBox:
             annotation = PDFAnnotation(
-                bounds: clampedBounds(size: CGSize(width: 230, height: 76), centeredAt: point, on: page),
+                bounds: clampedBounds(size: TextBoxLayout.initialSize(placement.text, on: page), centeredAt: point, on: page),
                 forType: .freeText,
                 withProperties: nil
             )
             annotation.contents = placement.text
-            annotation.font = UIFont.systemFont(ofSize: 16)
+            annotation.font = TextBoxLayout.defaultFont
+            TextBoxLayout.fit(annotation)
             annotation.fontColor = .black
             annotation.backgroundColor = UIColor.white.withAlphaComponent(0.94)
             annotation.color = inkColor.uiColor
@@ -1556,39 +1713,7 @@ final class DocumentSession: NSObject, ObservableObject, PDFDocumentDelegate {
         case .signature, .initials:
             guard let asset = placement.signatureAsset else { return }
             let bounds = clampedBounds(size: asset.kind.defaultSize, centeredAt: point, on: page)
-            if let typedText = asset.typedText?.trimmingCharacters(in: .whitespacesAndNewlines),
-               !typedText.isEmpty {
-                annotation = PDFAnnotation(bounds: bounds, forType: .freeText, withProperties: nil)
-                annotation.contents = typedText
-                annotation.font = UIFont(name: "SnellRoundhand-Bold", size: asset.kind == .signature ? 32 : 28)
-                    ?? UIFont.italicSystemFont(ofSize: asset.kind == .signature ? 30 : 26)
-                annotation.fontColor = .black
-                annotation.color = .clear
-                annotation.backgroundColor = .clear
-                let border = PDFBorder()
-                border.lineWidth = 0
-                annotation.border = border
-            } else {
-                annotation = PDFAnnotation(bounds: bounds, forType: .ink, withProperties: nil)
-                annotation.color = .black
-                let border = PDFBorder()
-                border.lineWidth = 2.2
-                annotation.border = border
-                for stroke in asset.strokes where !stroke.points.isEmpty {
-                    let path = UIBezierPath()
-                    let first = signaturePoint(stroke.points[0], in: bounds)
-                    path.move(to: first)
-                    if stroke.points.count == 1 {
-                        path.addLine(to: CGPoint(x: first.x + 0.5, y: first.y + 0.5))
-                    } else {
-                        for point in stroke.points.dropFirst() {
-                            path.addLine(to: signaturePoint(point, in: bounds))
-                        }
-                    }
-                    annotation.add(path)
-                }
-            }
-            annotation.userName = "Folik \(asset.kind.title)"
+            annotation = Self.signatureAnnotation(asset, bounds: bounds)
         }
 
         page.addAnnotation(annotation)
@@ -1700,7 +1825,46 @@ final class DocumentSession: NSObject, ObservableObject, PDFDocumentDelegate {
         }
     }
 
-    private func signaturePoint(_ point: SignaturePoint, in bounds: CGRect) -> CGPoint {
+    static func signatureAnnotation(_ asset: SignatureAsset, bounds: CGRect) -> PDFAnnotation {
+        let annotation: PDFAnnotation
+        if let typedText = asset.typedText?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !typedText.isEmpty {
+            annotation = PDFAnnotation(bounds: bounds, forType: .freeText, withProperties: nil)
+            annotation.contents = typedText
+            annotation.font = UIFont(name: "SnellRoundhand-Bold", size: asset.kind == .signature ? 32 : 28)
+                ?? UIFont.italicSystemFont(ofSize: asset.kind == .signature ? 30 : 26)
+            annotation.fontColor = .black
+            annotation.color = .clear
+            annotation.backgroundColor = .clear
+            let border = PDFBorder()
+            border.lineWidth = 0
+            annotation.border = border
+        } else {
+            annotation = PDFAnnotation(bounds: bounds, forType: .ink, withProperties: nil)
+            annotation.color = .black
+            let border = PDFBorder()
+            border.lineWidth = 2.2
+            annotation.border = border
+            for stroke in asset.strokes where !stroke.points.isEmpty {
+                let path = UIBezierPath()
+                let first = signaturePoint(stroke.points[0], in: bounds)
+                path.move(to: first)
+                if stroke.points.count == 1 {
+                    path.addLine(to: CGPoint(x: first.x + 0.5, y: first.y + 0.5))
+                } else {
+                    for point in stroke.points.dropFirst() {
+                        path.addLine(to: signaturePoint(point, in: bounds))
+                    }
+                }
+                annotation.add(path)
+            }
+        }
+        annotation.userName = "Folik \(asset.kind.title)"
+        if annotation.type?.lowercased() == "freetext" { TextBoxLayout.fit(annotation, singleLine: true) }
+        return annotation
+    }
+
+    private static func signaturePoint(_ point: SignaturePoint, in bounds: CGRect) -> CGPoint {
         // PDFKit ink paths are local to the annotation; its bounds supply the page offset.
         CGPoint(
             x: CGFloat(point.x) * bounds.width,
@@ -1787,6 +1951,7 @@ final class DocumentSession: NSObject, ObservableObject, PDFDocumentDelegate {
 
     private func applyGeometry(_ geometry: AnnotationGeometry, to annotation: PDFAnnotation) {
         annotation.bounds = geometry.bounds
+        if let font = geometry.font { annotation.font = font }
         if annotation.type?.lowercased() == "ink" {
             replacePaths(on: annotation, with: geometry.paths.compactMap { $0.copy() as? UIBezierPath })
         }
@@ -1794,7 +1959,8 @@ final class DocumentSession: NSObject, ObservableObject, PDFDocumentDelegate {
 
     private func annotationStyle(for annotation: PDFAnnotation) -> AnnotationStyle {
         AnnotationStyle(
-            color: annotation.color,
+            text: annotation.type?.lowercased() == "freetext" ? TextBoxSnapshot(annotation) : nil,
+            color: annotation.type?.lowercased() == "freetext" && TextBoxLayout.isTransparent(annotation) ? .clear : annotation.color,
             interiorColor: annotation.interiorColor,
             fontColor: annotation.fontColor,
             lineWidth: annotation.border?.lineWidth
@@ -1802,6 +1968,7 @@ final class DocumentSession: NSObject, ObservableObject, PDFDocumentDelegate {
     }
 
     private func applyStyle(_ style: AnnotationStyle, to annotation: PDFAnnotation) {
+        style.text?.restore(annotation)
         annotation.color = style.color
         annotation.interiorColor = style.interiorColor
         annotation.fontColor = style.fontColor

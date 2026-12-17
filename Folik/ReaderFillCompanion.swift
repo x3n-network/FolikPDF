@@ -32,6 +32,7 @@ struct ReaderFillCompanion: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     completion
+                    TapFillButton(session: session)
                     if let notice = session.formCompatibilityNotice {
                         Label(notice, systemImage: "info.circle")
                             .font(.footnote)
@@ -49,7 +50,7 @@ struct ReaderFillCompanion: View {
                             systemImage: session.isLocked ? "lock.doc" : "doc.text",
                             description: Text(session.isLocked
                                 ? "Unlock the document to review its form fields."
-                                : "This PDF has no standard form fields to fill. Use the annotation tools to add text or a visual signature.")
+                                : "This PDF has no standard fields. Look for printed blanks or add text with the annotation tools.")
                         )
                     }
                     if let mutationNotice {
