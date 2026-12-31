@@ -8,6 +8,19 @@ struct PDFToolView: View {
     @State private var loadedInitialSource = false
     @State private var sourceName: String?
     @Environment(\.dismiss) private var dismiss
+    @State private var targetKB = 0
+    @State private var customMB = ""
+    @State private var customKB = ""
+    @State private var retryTarget: Int?
+    private var limit: Int? {
+        if targetKB == -2 {
+            guard let kb = Int(customKB), (1...100_000).contains(kb) else { return nil }
+            return kb * 1_000
+        }
+        if targetKB > 0 { return targetKB * 1_000 }
+        guard targetKB == -1, let mb = Int(customMB), (1...100).contains(mb) else { return nil }
+        return mb * 1_000_000
+    }
     @State private var preset: PDFCompressionPreset = .smaller
     @State private var showFiles = false
     @State private var source: Data?
@@ -34,8 +47,27 @@ struct PDFToolView: View {
                 }
                 if compress {
                     Section("Compression") {
-                        Picker("Quality", selection: $preset) { ForEach(PDFCompressionPreset.allCases) { Text($0.rawValue).tag($0) } }.disabled(busy)
-                        Text(preset.detail).font(.footnote).foregroundStyle(.secondary)
+                        Picker("Target size", selection: $targetKB) {
+                            Text("Manual quality").tag(0)
+                            ForEach(PDFCompression.targetKilobytes, id: \.self) { Text("\($0) KB").tag($0) }
+                            ForEach([1, 2, 5, 10], id: \.self) { Text("\($0) MB").tag($0 * 1_000) }
+                            Text("Custom KB").tag(-2)
+                            Text("Custom MB").tag(-1)
+                        }.disabled(busy)
+                        if targetKB == -2 {
+                            TextField("Whole KB (1 to 100,000)", text: $customKB)
+                                .keyboardType(.numberPad).disabled(busy).accessibilityIdentifier("compression.kb")
+                        }
+                        if targetKB == -1 {
+                            TextField("Whole MB (1 to 100)", text: $customMB).keyboardType(.numberPad).disabled(busy)
+                        }
+                        if targetKB == 0 {
+                            Picker("Quality", selection: $preset) { ForEach(PDFCompressionPreset.allCases) { Text($0.rawValue).tag($0) } }.disabled(busy)
+                            Text(preset.detail).font(.footnote).foregroundStyle(.secondary)
+                        } else {
+                            Text("Folik tries up to three image settings and reports if none fit. 1 KB is 1,000 bytes. 1 MB is 1,000,000 bytes.").font(.footnote).foregroundStyle(.secondary)
+                        }
+                        if let source { LabeledContent("Original", value: source.count.formatted() + " bytes") }
                     }
                 }
                 if source != nil {
@@ -51,7 +83,7 @@ struct PDFToolView: View {
                     if busy { ProcessingStatusView(status: status) { task?.cancel() } }
                     Button(compress ? "Preview Compressed Copy" : "Preview Searchable Copy", action: process)
                         .buttonStyle(.borderedProminent).frame(minHeight: 48)
-                        .disabled(busy || source == nil || (try? PDFConverter.fileName(filename)) == nil)
+                        .disabled(busy || source == nil || (compress && targetKB != 0 && limit == nil) || (try? PDFConverter.fileName(filename)) == nil)
                         .accessibilityIdentifier("pdfTool.preview")
                 }
                 .padding()
@@ -64,7 +96,15 @@ struct PDFToolView: View {
                 case .failure(let failure): error = failure.localizedDescription
                 }
             }
-            .sheet(item: $preview) { OfficePreviewView(preview: $0, filename: filename, complete: complete) }
+            .sheet(item: $preview, onDismiss: {
+                guard let next = retryTarget else { return }
+                retryTarget = nil
+                targetKB = next
+                process()
+            }) { result in
+                OfficePreviewView(preview: result, filename: filename, complete: complete,
+                                  original: compress ? source : nil, retry: { retryTarget = $0 })
+            }
             .onDisappear { task?.cancel() }
             .onAppear {
                 guard !loadedInitialSource else { return }
@@ -97,6 +137,7 @@ struct PDFToolView: View {
         guard let source, !busy else { return }
         busy = true; error = nil; status = compress ? "Compressing PDF…" : "Recognizing text…"
         let selectedPreset = preset
+        let target = limit
         let isCompression = compress
         task = Task {
             defer { busy = false }
@@ -104,6 +145,7 @@ struct PDFToolView: View {
                 #if DEBUG
                 if ProcessInfo.processInfo.arguments.contains("--ui-test-processing-delay") { try await Task.sleep(for: .seconds(5)) }
                 #endif
+                if isCompression, let target { return try PDFCompression.target(source, bytes: target) }
                 if isCompression { return try PDFCompression.compress(source, preset: selectedPreset) }
                 return try await PDFProcessing.searchable(source) { page, count in
                     await MainActor.run { status = "Recognizing page \(page) of \(count)…" }

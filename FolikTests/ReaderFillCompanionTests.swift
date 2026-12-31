@@ -17,6 +17,83 @@ final class ReaderFillCompanionTests: XCTestCase {
         try FileManager.default.removeItem(at: root)
     }
 
+    func testFixedSizeRoundTripsThenAutoFitRestoresMaximum() async throws {
+        let session = try makeSession()
+        let field = try XCTUnwrap(session.formFields.first)
+        let long = String(repeating: "W", count: 30)
+        XCTAssertTrue(session.setFillFieldValue(fieldID: field.id, value: long))
+        XCTAssertTrue(session.formatFillField(field.id, points: 20, fixed: true))
+        let saved = await session.saveForSharing()
+        XCTAssertTrue(saved)
+        let reopened = DocumentSession(item: session.item)
+        let live = try XCTUnwrap(reopened.formFields.first)
+        XCTAssertTrue(TextBoxLayout.fixedOverflow(live))
+        XCTAssertEqual(live.annotation.font?.pointSize, 20)
+        XCTAssertTrue(reopened.formatFillField(live.id, fixed: false))
+        XCTAssertLessThan(try XCTUnwrap(live.annotation.font).pointSize, 20)
+        XCTAssertTrue(reopened.setFillFieldValue(fieldID: live.id, value: "7"))
+        XCTAssertEqual(live.annotation.font?.pointSize, 20)
+        let resaved = await reopened.saveForSharing()
+        XCTAssertTrue(resaved)
+        let final = DocumentSession(item: session.item)
+        XCTAssertFalse(TextBoxLayout.isFixed(try XCTUnwrap(final.formFields.first?.annotation)))
+    }
+
+    func testSingleDigitInNarrowBox() async throws {
+        let session = try makeSession()
+        let field = try XCTUnwrap(session.formFields.first)
+        field.annotation.bounds = CGRect(x: 30, y: 600, width: 11, height: 18)
+        XCTAssertTrue(session.setFillFieldValue(fieldID: field.id, value: "7"))
+        XCTAssertTrue(session.formatFillField(field.id, points: 12))
+        XCTAssertEqual(field.annotation.font?.pointSize, 12)
+        let saved = await session.saveForSharing()
+        XCTAssertTrue(saved)
+        let pdf = try XCTUnwrap(PDFDocument(url: session.item.url))
+        let page = try XCTUnwrap(pdf.page(at: 0))
+        let box = try XCTUnwrap(page.annotations.first)
+        XCTAssertEqual(box.font?.pointSize, 12)
+        XCTAssertEqual(box.widgetStringValue, "7")
+        let image = page.thumbnail(of: CGSize(width: 1224, height: 1584), for: .mediaBox)
+        let attachment = XCTAttachment(image: image)
+        attachment.name = "Reopened digit"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    func testSingleDigitInTapFillAndDatedStamp() async throws {
+        var cell = FormFieldSuggestion(pageIndex: 0, kind: .text, label: "Qty",
+            bounds: CGRect(x: 20, y: 40, width: 11, height: 18), reason: "Manual")
+        cell.tapTextSize = 12
+        let box = try XCTUnwrap(TapAnswer.text("7").annotation(for: cell))
+        XCTAssertEqual(box.font?.pointSize, 12)
+        let session = try makeSession()
+        let date = Date.now
+        session.beginLabelStamp("Received", date: date)
+        session.placeAnnotationAtCurrentPageCenter()
+        let saved = await session.saveForSharing()
+        XCTAssertTrue(saved)
+        let reopened = try XCTUnwrap(PDFDocument(url: session.item.url))
+        let stamp = try XCTUnwrap(reopened.page(at: 0)?.annotations.first { $0.type == "Ink" })
+        XCTAssertEqual(stamp.contents, "RECEIVED · " + date.formatted(date: .numeric, time: .omitted))
+    }
+
+    func testFillStyleSurvivesTypingAndReopen() async throws {
+        let session = try makeSession()
+        let field = try XCTUnwrap(session.formFields.first)
+        XCTAssertTrue(session.setFillFieldValue(fieldID: field.id, value: "Ada"))
+        XCTAssertTrue(session.formatFillField(field.id, points: 12, alignment: .center))
+        XCTAssertTrue(session.setFillFieldValue(fieldID: field.id, value: "Ada Lovelace"))
+        let saved = await session.saveForSharing()
+        XCTAssertTrue(saved)
+        let reopened = try XCTUnwrap(PDFDocument(url: session.item.url))
+        let box = try XCTUnwrap(reopened.page(at: 0)?.annotations.first)
+        XCTAssertEqual(box.widgetStringValue, "Ada Lovelace")
+        XCTAssertEqual(box.font?.pointSize, 12)
+        XCTAssertEqual(box.alignment, .center)
+        field.annotation.isReadOnly = true
+        XCTAssertFalse(session.formatFillField(field.id, points: 20))
+    }
+
     func testSelectedTextEditorUpdatesLivePDFAndPersistsWithoutNavigatingOnOpen() async throws {
         let session = try makeSession()
         let field = try XCTUnwrap(session.formFields.first)

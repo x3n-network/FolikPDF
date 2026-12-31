@@ -124,6 +124,12 @@ struct SettingsView: View {
                     .accessibilityLabel("Folik Open Source Project")
                     .accessibilityHint("Opens the Folik open source website in your browser")
 
+                    Link(destination: URL(string: "https://apps.apple.com/app/id6808051666?action=write-review")!) {
+                        ExternalLinkRow(title: "Rate FolikPDF", detail: "Write a review on the App Store", systemImage: "star")
+                    }
+                    .accessibilityIdentifier("settings.rate")
+                    .accessibilityLabel("Rate FolikPDF")
+
                     Link(destination: feedbackEmail) {
                         ExternalLinkRow(
                             title: "Send Feedback",
@@ -137,16 +143,18 @@ struct SettingsView: View {
                 }
 
                 Section("Privacy") {
+                    Text("Protect Folik and saved profiles with Face ID, Touch ID, or your device passcode. Confirm your identity to turn App Lock on or off.")
+                        .font(.footnote).foregroundStyle(FolikTheme.mutedInk)
                     Toggle("App Lock", isOn: Binding(
                         get: { appLock.isEnabled },
                         set: appLock.setEnabled
                     ))
                     .disabled(appLock.isAuthenticating)
                     .accessibilityIdentifier("settings.appLock")
-                    if appLock.isAuthenticating && !appLock.isEnabled {
+                    if appLock.isAuthenticating {
                         ProgressView("Confirming App Lock…")
                     }
-                    if let error = appLock.errorMessage, !appLock.isEnabled {
+                    if let error = appLock.errorMessage {
                         Text(error)
                             .font(.footnote)
                             .foregroundStyle(.red)
@@ -160,7 +168,7 @@ struct SettingsView: View {
                                 Text(delay.title).tag(delay)
                             }
                         }
-                        Text("App Lock uses Face ID, Touch ID, or your device passcode and hides document previews in the app switcher. It does not add encryption to individual PDFs.")
+                        Text("Document previews are hidden in the app switcher. PDFs accessible through Files are not locked by Folik.")
                             .font(.footnote)
                             .foregroundStyle(FolikTheme.mutedInk)
                     }
@@ -270,7 +278,7 @@ private struct FolikHelpView: View {
                 helpRow(
                     "Flattened copy",
                     icon: "checkmark.seal",
-                    detail: "Makes visible entries and annotations part of each page. Review the preview because editing, search, links, and accessibility text may be removed."
+                    detail: "In Share, turn on Hide field borders to remove text field outlines and shading from the flattened copy. Printed lines remain. Preview before sharing because editing, search, links, and accessibility text may be removed."
                 )
             }
 

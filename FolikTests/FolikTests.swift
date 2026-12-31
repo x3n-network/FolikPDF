@@ -1014,6 +1014,41 @@ final class DocumentSessionTests: XCTestCase {
         XCTAssertTrue(session.annotations.contains(where: { $0.title == "Note" }))
     }
 
+    func testStampResizePreservesPublishedPathsAndHistory() throws {
+        let url = workspace.appendingPathComponent("Stamp history.pdf")
+        try PDFTestFixture.write(to: url, pages: ["Review"])
+        let session = DocumentSession(item: PDFTestFixture.item(for: url))
+        session.beginStampPlacement(.approved)
+        session.placeAnnotation(pageIndex: 0, point: CGPoint(x: 300, y: 430))
+        let old = try XCTUnwrap(session.annotations.first?.annotation)
+        let strokes = try XCTUnwrap(old.paths?.map { $0.bounds })
+        XCTAssertGreaterThan(strokes.count, 4)
+        session.beginAnnotationEditing()
+        session.selectAnnotation(old, pageIndex: 0)
+        session.moveSelectedAnnotation(horizontal: 12, vertical: -12)
+        let moved = old.bounds
+        session.resizeSelectedAnnotation(by: 10)
+        let resized = try XCTUnwrap(session.selectedAnnotation?.annotation)
+        XCTAssertFalse(resized === old)
+        XCTAssertEqual(old.paths?.map { $0.bounds }, strokes)
+        XCTAssertEqual(resized.paths?.count, strokes.count)
+        XCTAssertGreaterThan(try XCTUnwrap(resized.paths?.first?.bounds.width), strokes[0].width)
+        session.undoAnnotationAction()
+        XCTAssertTrue(session.annotations.first?.annotation === old)
+        XCTAssertEqual(old.bounds, moved)
+        session.undoAnnotationAction()
+        XCTAssertNotEqual(old.bounds, moved)
+        session.redoAnnotationAction()
+        session.redoAnnotationAction()
+        XCTAssertTrue(session.annotations.first?.annotation === resized)
+        let reopened = try XCTUnwrap(PDFDocument(url: url))
+        let stamps = try XCTUnwrap(reopened.page(at: 0)?.annotations.filter { $0.userName == "Folik Stamp" })
+        XCTAssertEqual(stamps.count, 1)
+        XCTAssertEqual(stamps.first?.contents, "APPROVED")
+        XCTAssertEqual(stamps.first?.paths?.count, strokes.count)
+        XCTAssertEqual(try XCTUnwrap(stamps.first?.bounds.width), moved.width + 20, accuracy: 0.01)
+    }
+
     func testStandardStampPersistsAndCanBeMovedAndResized() throws {
         let url = workspace.appendingPathComponent("Stamped Review.pdf")
         try PDFTestFixture.write(to: url, pages: ["Review this document"])
@@ -1024,8 +1059,8 @@ final class DocumentSessionTests: XCTestCase {
 
         let stamp = try XCTUnwrap(session.annotations.first)
         XCTAssertEqual(stamp.title, "Approved")
-        XCTAssertEqual(stamp.annotation.type, "Stamp")
-        XCTAssertEqual(stamp.annotation.stampName, "Approved")
+        XCTAssertEqual(stamp.annotation.type, "Ink")
+        XCTAssertEqual(stamp.annotation.contents, "APPROVED")
         XCTAssertTrue(session.canMoveAnnotation(stamp.annotation))
 
         let originalBounds = stamp.annotation.bounds
@@ -1036,11 +1071,9 @@ final class DocumentSessionTests: XCTestCase {
         session.resizeSelectedAnnotation(by: 10)
 
         let reopened = try XCTUnwrap(PDFDocument(url: url))
-        let persisted = try XCTUnwrap(reopened.page(at: 0)?.annotations.first { $0.type == "Stamp" })
-        XCTAssertTrue(["Approved", "Draft"].contains(
-            persisted.stampName?.trimmingCharacters(in: CharacterSet(charactersIn: "/")) ?? ""
-        ))
-        XCTAssertEqual(persisted.contents, "Approved")
+        let persisted = try XCTUnwrap(reopened.page(at: 0)?.annotations.first { $0.type == "Ink" })
+        XCTAssertEqual(persisted.userName, "Folik Stamp")
+        XCTAssertEqual(persisted.contents, "APPROVED")
         XCTAssertEqual(persisted.bounds.origin.x, originalBounds.origin.x + 2, accuracy: 0.01)
         XCTAssertEqual(persisted.bounds.origin.y, originalBounds.origin.y - 22, accuracy: 0.01)
         XCTAssertEqual(persisted.bounds.width, originalBounds.width + 20, accuracy: 0.01)

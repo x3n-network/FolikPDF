@@ -56,16 +56,9 @@ final class AppLockManager: ObservableObject {
     }
 
     func setEnabled(_ enabled: Bool) {
+        guard enabled != isEnabled, !isAuthenticating else { return }
         errorMessage = nil
-        if enabled {
-            Task { await enable() }
-        } else {
-            defaults.set(false, forKey: Self.enabledKey)
-            isEnabled = false
-            isLocked = false
-            obscuresContent = false
-            backgroundedAt = nil
-        }
+        Task { await confirmLockChange(enabled) }
     }
 
     func setDelay(_ delay: AppLockDelay) {
@@ -150,19 +143,20 @@ final class AppLockManager: ObservableObject {
         }
     }
 
-    private func enable() async {
-        guard !isEnabled, !isAuthenticating else { return }
+    private func confirmLockChange(_ enabled: Bool) async {
+        guard enabled != isEnabled, !isAuthenticating else { return }
         isAuthenticating = true
         errorMessage = nil
         defer { isAuthenticating = false }
         do {
             guard try await authenticator() else { return }
-            defaults.set(true, forKey: Self.enabledKey)
-            isEnabled = true
+            defaults.set(enabled, forKey: Self.enabledKey)
+            isEnabled = enabled
+            backgroundedAt = nil
             isLocked = false
             obscuresContent = false
         } catch let error as LAError where error.code == .userCancel || error.code == .appCancel || error.code == .systemCancel {
-            // A cancelled enrollment leaves App Lock disabled.
+            // Cancellation leaves the current setting intact.
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -177,7 +171,7 @@ final class AppLockManager: ObservableObject {
         }
         return try await context.evaluatePolicy(
             .deviceOwnerAuthentication,
-            localizedReason: "Unlock your private Folik library"
+            localizedReason: "Confirm access to your private Folik library"
         )
     }
 }

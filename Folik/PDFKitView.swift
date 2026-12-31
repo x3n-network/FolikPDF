@@ -77,6 +77,8 @@ struct PDFKitView: UIViewRepresentable {
         private var previewPath: UIBezierPath?
         private let previewLayer = CAShapeLayer()
         private let authoredFormFieldLayer = CAShapeLayer()
+        private var fillLayers: [FillHighlight: CAShapeLayer] = [:]
+        private var fillStates: [String: FillHighlight] = [:]
         private let annotationSelectionLayer = CAShapeLayer()
         private let resizeHandleLayer = CAShapeLayer()
         private let formAlignmentLayer = CAShapeLayer()
@@ -143,6 +145,19 @@ struct PDFKitView: UIViewRepresentable {
             authoredFormFieldLayer.strokeColor = FolikTheme.annotationBlue.cgColor
             authoredFormFieldLayer.lineWidth = 1.5
             pdfView.layer.addSublayer(authoredFormFieldLayer)
+            // Only layers, never a UIView or recognizer over PDFKit widgets.
+            for status in FillHighlight.allCases {
+                let layer = CAShapeLayer()
+                layer.name = "fill.\(status.rawValue)"
+                layer.strokeColor = status.color.cgColor
+                layer.fillColor = status.color.withAlphaComponent(0.11).cgColor
+                layer.lineWidth = status == .required ? 2.5 : 1.5
+                layer.lineCap = .round
+                layer.lineDashPattern = status.dash.map { NSNumber(value: Double($0)) }
+                layer.isHidden = true
+                pdfView.layer.addSublayer(layer)
+                fillLayers[status] = layer
+            }
             annotationSelectionLayer.fillColor = UIColor.clear.cgColor
             annotationSelectionLayer.strokeColor = FolikTheme.annotationBlue.cgColor
             annotationSelectionLayer.lineWidth = 2
@@ -226,6 +241,9 @@ struct PDFKitView: UIViewRepresentable {
         }
 
         func updateDrawingState() {
+            // Resolve logical groups once per model refresh, not on every scroll tick.
+            fillStates = session.showsFillHighlights && session.formMode == .fill && session.canFillForms && !session.isLocked
+                ? FillHighlight.states(for: session.formFields) : [:]
             previewLayer.frame = CGRect(origin: .zero, size: pdfView.bounds.size)
             inkGesture.isEnabled = session.isDrawingEnabled
             placementTap.isEnabled = session.isPlacementActive
@@ -246,11 +264,21 @@ struct PDFKitView: UIViewRepresentable {
         private func updateAuthoredFormFieldOverlay() {
             authoredFormFieldLayer.frame = CGRect(origin: .zero, size: pdfView.bounds.size)
             let path = UIBezierPath()
-            for field in session.formFields where field.isAuthoredByFolik {
-                guard let page = pdfView.document?.page(at: field.pageIndex) else { continue }
+            var highlights: [FillHighlight: UIBezierPath] = [:]
+            for field in session.formFields {
+                let status = field.isEditable ? fillStates[field.logicalID] : nil
+                guard status != nil || field.isAuthoredByFolik,
+                      field.annotation.shouldDisplay,
+                      let page = pdfView.document?.page(at: field.pageIndex) else { continue }
                 let viewBounds = annotationViewBounds(field.annotation, on: page)
                 guard viewBounds.intersects(pdfView.bounds.insetBy(dx: -20, dy: -20)) else { continue }
-                path.append(UIBezierPath(roundedRect: viewBounds, cornerRadius: 3))
+                let outline = UIBezierPath(roundedRect: viewBounds, cornerRadius: 3)
+                if let status {
+                    if highlights[status] == nil { highlights[status] = UIBezierPath() }
+                    highlights[status]?.append(outline)
+                } else {
+                    path.append(outline)
+                }
             }
             // PDFKit can temporarily omit a widget's native border after focus or while its
             // tiled page view is being recycled. Keep our non-interactive outline visible in
@@ -260,6 +288,11 @@ struct PDFKitView: UIViewRepresentable {
                 : UIColor.clear.cgColor
             CATransaction.begin()
             CATransaction.setDisableActions(true)
+            for (status, layer) in fillLayers {
+                layer.frame = authoredFormFieldLayer.frame
+                layer.path = highlights[status]?.cgPath
+                layer.isHidden = layer.path == nil
+            }
             authoredFormFieldLayer.path = path.cgPath
             authoredFormFieldLayer.isHidden = path.isEmpty
             CATransaction.commit()
@@ -410,13 +443,13 @@ struct PDFKitView: UIViewRepresentable {
 
             switch gesture.state {
             case .began:
-                transformStartPoint = pagePoint
                 transformStartBounds = selected.annotation.bounds
                 transformStartFont = session.selectedHasFittingText ? selected.annotation.font : nil
                 // A pan begins after the finger has moved. Hit-test the original touch,
                 // not the point that crossed the recognition threshold.
                 let translation = gesture.translation(in: pdfView)
                 let origin = CGPoint(x: viewPoint.x - translation.x, y: viewPoint.y - translation.y)
+                transformStartPoint = session.isFormLayoutEditingEnabled ? pdfView.convert(origin, to: page) : pagePoint
                 let bounds = annotationViewBounds(selected.annotation, on: page)
                 let center = CGPoint(x: bounds.midX, y: bounds.midY)
                 let handle = resizeHandleHitArea()
@@ -475,7 +508,7 @@ struct PDFKitView: UIViewRepresentable {
         }
 
         private func updateFormAlignmentGuides(on page: PDFPage, selected: PDFAnnotation) {
-            guard session.isFormLayoutEditingEnabled else { formAlignmentLayer.path = nil; return }
+            guard session.isFormLayoutEditingEnabled, !isResizingAnnotation else { formAlignmentLayer.path = nil; return }
             formAlignmentLayer.frame = CGRect(origin: .zero, size: pdfView.bounds.size)
             let path = UIBezierPath()
             let bounds = selected.bounds
@@ -493,6 +526,7 @@ struct PDFKitView: UIViewRepresentable {
         }
 
         private func updateAnnotationSelectionOverlay() {
+            if !session.isFormLayoutEditingEnabled || session.selectedAnnotation == nil { formAlignmentLayer.path = nil }
             updateAuthoredFormFieldOverlay()
             let overlayFrame = CGRect(origin: .zero, size: pdfView.bounds.size)
             annotationSelectionLayer.frame = overlayFrame

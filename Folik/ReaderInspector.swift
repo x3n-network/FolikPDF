@@ -93,6 +93,10 @@ private struct SignDocumentButton: View {
 private struct AnnotationNavigator: View {
     @ObservedObject var session: DocumentSession
     let close: () -> Void
+    @State private var customizingStamp = false
+    @State private var stampLabel = ""
+    @State private var datedStamp = false
+    @State private var stampReady = false
     @State private var textPlacementKind: AnnotationPlacementKind?
     @State private var signatureCaptureKind: SignatureKind?
     @State private var signaturePlaced = false
@@ -161,6 +165,10 @@ private struct AnnotationNavigator: View {
                             }
                         }
                         Menu {
+                            Button("Custom stamp", systemImage: "pencil") { customizingStamp = true }
+                            ForEach(["Paid", "Received"], id: \.self) { title in
+                                Button(title) { session.beginLabelStamp(title); close() }
+                            }
                             ForEach(AnnotationStamp.allCases) { stamp in
                                 Button {
                                     session.beginStampPlacement(stamp)
@@ -291,6 +299,32 @@ private struct AnnotationNavigator: View {
                     }
                 }
                 .listStyle(.plain)
+            }
+        }
+        .sheet(isPresented: $customizingStamp, onDismiss: {
+            if stampReady { stampReady = false; close() }
+        }) {
+            NavigationStack {
+                Form {
+                    TextField("Stamp text", text: $stampLabel).accessibilityIdentifier("stamp.text")
+                    Toggle("Include today’s date", isOn: $datedStamp).accessibilityIdentifier("stamp.date")
+                    if !stampLabel.isEmpty {
+                        Text(stampLabel.uppercased() + (datedStamp ? " · " + Date.now.formatted(date: .numeric, time: .omitted) : ""))
+                            .font(.headline).foregroundStyle(FolikTheme.cobalt)
+                    }
+                }
+                .navigationTitle("Custom stamp").navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) { Button("Cancel") { customizingStamp = false } }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Place") {
+                            session.beginLabelStamp(stampLabel, date: datedStamp ? .now : nil)
+                            stampReady = true
+                            customizingStamp = false
+                        }.disabled(stampLabel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || stampLabel.count > 40)
+                        .accessibilityIdentifier("stamp.place")
+                    }
+                }
             }
         }
         .alert(textPlacementKind?.title ?? "Add text", isPresented: textAlertIsPresented) {
@@ -690,6 +724,9 @@ private struct FormNavigator: View {
     @State private var suggestionMessage: String?
     @State private var suggestionTask: Task<Void, Never>?
     @State private var fieldPendingDeletion: FormField?
+    @State private var formattingField: FormField?
+    @State private var reviewingFields = false
+    @State private var reviewDestination: String?
     @State private var savingTemplate = false
 
     var body: some View {
@@ -786,6 +823,10 @@ private struct FormNavigator: View {
                     }
                 }
 
+                if session.formMode == .fill && session.fillableFormFieldCount > 0 {
+                    Button("Review fields", systemImage: "checklist") { reviewingFields = true }
+                        .frame(minHeight: 44).accessibilityIdentifier("fill.review")
+                }
                 Button("Save as My Template") { savingTemplate = true }
                     .frame(minHeight: 44)
                     .disabled(session.isLocked || !session.canFillForms)
@@ -800,7 +841,11 @@ private struct FormNavigator: View {
 
             Divider()
 
-            List(session.formFields) { field in
+            List {
+                if session.formMode == .fill && session.canFillForms && session.fillableFormFieldCount > 0 {
+                    FillHighlightControl(session: session)
+                }
+                ForEach(session.formFields) { field in
                 HStack(spacing: 4) {
                     Button {
                         close()
@@ -852,6 +897,15 @@ private struct FormNavigator: View {
                     .accessibilityIdentifier("reader.form.field.\(field.id)")
                     .accessibilityValue("\(field.isRequired ? "Required, " : "")\(field.statusText)")
 
+                    if session.formMode == .fill && session.canFormatFillField(field) {
+                        Button { formattingField = field } label: {
+                            Label("Text size", systemImage: "textformat.size").font(.subheadline).frame(minHeight: 44)
+                        }
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel("Text size and alignment for \(field.title)")
+                        .accessibilityIdentifier("reader.form.format.\(field.id)")
+                    }
+
                     if session.formMode == .build && field.isAuthoredByFolik {
                         Button(role: .destructive) {
                             fieldPendingDeletion = field
@@ -866,8 +920,24 @@ private struct FormNavigator: View {
                         .accessibilityIdentifier("reader.form.delete.\(field.id)")
                     }
                 }
+                }
             }
             .listStyle(.plain)
+        }
+        .sheet(isPresented: $reviewingFields, onDismiss: {
+            if let id = reviewDestination {
+                reviewDestination = nil
+                close()
+                DispatchQueue.main.async { session.selectFillField(id) }
+            }
+        }) {
+            FormReview(session: session) { id in
+                reviewDestination = id
+                reviewingFields = false
+            }
+        }
+        .sheet(item: $formattingField) { selected in
+            FillAnswerSheet(session: session, currentID: selected.id)
         }
         .sheet(item: $signatureCaptureKind, onDismiss: {
             if signaturePlaced { signaturePlaced = false; close() }

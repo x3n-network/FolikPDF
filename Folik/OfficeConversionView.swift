@@ -127,9 +127,14 @@ struct OfficeConversionView: View {
 }
 
 struct OfficePreviewView: View {
+    @State private var comparing = false
+    @State private var sharing = false
+    @State private var stagedShare: PreparedExport?
     let preview: OfficePreview
     let filename: String
     let complete: (LibraryDocument) -> Void
+    var original: Data? = nil
+    var retry: ((Int) -> Void)? = nil
     @EnvironmentObject private var library: DocumentLibrary
     @Environment(\.dismiss) private var dismiss
     @State private var saving = false
@@ -143,8 +148,15 @@ struct OfficePreviewView: View {
                         Text(filename)
                             .font(.headline)
                             .accessibilityIdentifier("preview.filename")
-                        Text(preview.resultSummary ?? "\(preview.pageCount) \(preview.pageCount == 1 ? "page" : "pages") · Review before saving")
-                            .font(.subheadline.weight(.semibold))
+                        if original != nil, let summary = preview.resultSummary {
+                            Text(summary).font(.headline).monospacedDigit()
+                                .fixedSize(horizontal: false, vertical: true)
+                                .padding(12).frame(maxWidth: .infinity, alignment: .leading)
+                                .background(FolikTheme.cobalt.opacity(0.1), in: RoundedRectangle(cornerRadius: 12))
+                        } else {
+                            Text(preview.resultSummary ?? "\(preview.pageCount) \(preview.pageCount == 1 ? "page" : "pages") · Review before saving")
+                                .font(.subheadline.weight(.semibold))
+                        }
                         Text(preview.recoveryNotice ?? "Image placement and complex layouts may differ. Compare important documents with the original.")
                             .font(.footnote).foregroundStyle(.secondary)
                         if !preview.warnings.isEmpty {
@@ -160,30 +172,81 @@ struct OfficePreviewView: View {
                     .frame(maxWidth: .infinity, alignment: .leading).padding()
                 }
                 .frame(maxHeight: 180)
-                OfficePDFPreview(data: preview.data)
+                if let original {
+                    Picker("Compare", selection: $comparing) {
+                        Text("Original").tag(true)
+                        Text("Result").tag(false)
+                    }.pickerStyle(.segmented).padding(.horizontal).padding(.bottom, 10).disabled(sharing)
+                    OfficePDFPreview(data: comparing ? original : preview.data).id(comparing)
+                } else {
+                    OfficePDFPreview(data: preview.data)
                     .accessibilityIdentifier("office.pdfPreview")
+                }
             }
             .navigationTitle(preview.previewTitle)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Back") { dismiss() }.disabled(saving) }
+                ToolbarItem(placement: .cancellationAction) { Button("Back") { dismiss() }.disabled(saving || sharing) }
+                if original != nil, let retry {
+                    ToolbarItem(placement: .primaryAction) {
+                        Menu {
+                            ForEach(PDFCompression.targetKilobytes + [1000, 2000, 5000, 10000], id: \.self) { kb in
+                                Button(kb < 1000 ? "\(kb) KB" : "\(kb / 1000) MB") {
+                                    retry(kb)
+                                    dismiss()
+                                }
+                            }
+                        } label: { Label("Retry Compression", systemImage: "arrow.clockwise") }
+                        .disabled(saving || sharing).accessibilityIdentifier("compression.retry")
+                    }
+                }
             }
             .safeAreaInset(edge: .bottom) {
-                Button(action: save) {
-                    HStack {
-                        if saving { ProgressView() }
-                        Text(saving ? "Saving…" : "Save Copy").font(.headline)
+                VStack(spacing: 8) {
+                    if original != nil {
+                        Button(action: shareResult) {
+                            Label(sharing ? "Preparing…" : "Compress and Share", systemImage: "square.and.arrow.up")
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                        }
+                        .buttonStyle(.bordered)
+                        .accessibilityHint("Shares the result without adding a library copy.")
+                        .accessibilityIdentifier("compression.share")
                     }
-                    .frame(maxWidth: .infinity, minHeight: 48)
+                    Button(action: save) {
+                        HStack {
+                            if saving { ProgressView() }
+                            Text(saving ? "Saving…" : "Save Copy").font(.headline)
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 48)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .accessibilityIdentifier("office.save")
                 }
-                .buttonStyle(.borderedProminent)
-                .disabled(saving)
+                .disabled(saving || sharing || comparing)
                 .padding().background(.regularMaterial)
-                .accessibilityIdentifier("office.save")
             }
-            .interactiveDismissDisabled(saving)
+            .interactiveDismissDisabled(saving || sharing)
+            .sheet(item: $stagedShare) { export in
+                ActivityView(urls: [export.url], removeAfterSharing: true)
+            }
         }
     }
+
+    private func shareResult() {
+        guard !sharing, !saving, !comparing else { return }
+        sharing = true
+        errorMessage = nil
+        Task {
+            defer { sharing = false }
+            do {
+                let url = try await Task.detached(priority: .userInitiated) { [preview, filename] in
+                    try PDFCompression.stageShare(preview, named: filename)
+                }.value
+                stagedShare = PreparedExport(url: url)
+            } catch { errorMessage = error.localizedDescription }
+        }
+    }
+
     private func save() {
         guard !saving else { return }
         saving = true; errorMessage = nil

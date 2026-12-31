@@ -108,7 +108,7 @@ enum AnnotationStamp: String, CaseIterable, Identifiable {
     var color: UIColor {
         switch self {
         case .approved: FolikTheme.annotationBlue
-        case .draft: UIColor.systemOrange
+        case .draft: UIColor(red: 0.72, green: 0.31, blue: 0.02, alpha: 1)
         case .confidential: FolikTheme.annotationRed
         case .final: UIColor.systemPurple
         }
@@ -245,6 +245,17 @@ enum TextBoxLayout {
         return CGSize(width: width, height: min(wrapped.height, limit.height))
     }
 
+    static let fixedKey = PDFAnnotationKey(rawValue: "FolikFixedSize")
+
+    static func isFixed(_ box: PDFAnnotation) -> Bool {
+        (box.value(forAnnotationKey: fixedKey) as? NSNumber)?.boolValue == true
+    }
+
+    static func setFixed(_ fixed: Bool, on box: PDFAnnotation) {
+        if fixed { box.setValue(NSNumber(value: 1), forAnnotationKey: fixedKey) }
+        else { box.removeValue(forAnnotationKey: fixedKey) }
+    }
+
     static let preferredSizeKey = PDFAnnotationKey(rawValue: "FolikPreferredSize")
 
     static func isTransparent(_ box: PDFAnnotation) -> Bool {
@@ -262,17 +273,44 @@ enum TextBoxLayout {
     }
 
     static func fitField(_ field: FormField) {
-        guard field.isAuthoredByFolik, field.isEditable, [.text, .multilineText].contains(field.kind) else { return }
-        fit(field.annotation, value: field.value, singleLine: field.kind == .text, maximum: 16)
+        guard field.isEditable, [.text, .multilineText].contains(field.kind) else { return }
+        let custom = field.annotation.value(forAnnotationKey: preferredSizeKey) is NSNumber
+        guard field.isAuthoredByFolik || custom else { return }
+        if custom && isFixed(field.annotation) {
+            let box = field.annotation
+            let size = preferredSize(box)
+            if box.font?.pointSize != size { box.font = (box.font ?? defaultFont).withSize(size) }
+            return
+        }
+        fit(field.annotation, value: field.value, singleLine: field.kind == .text,
+            maximum: custom ? preferredSize(field.annotation) : 16)
+    }
+
+    static func fixedOverflow(_ field: FormField) -> Bool {
+        let box = field.annotation
+        guard field.isFilled, isFixed(box), let font = box.font else { return false }
+        return !fitsBox(box, text: field.value, font: font, singleLine: field.kind == .text)
+    }
+
+    private static func fitsBox(_ box: PDFAnnotation, text: String, font: UIFont, singleLine: Bool) -> Bool {
+        let size = box.bounds.size
+        // Single-line widgets use border insets, not paragraph padding.
+        if (singleLine && box.widgetFieldType == .text) || (text.count == 1 && text.first?.isWholeNumber == true) {
+            let inset = max(1, box.border?.lineWidth ?? 0) * 2
+            let glyph = (text as NSString).size(withAttributes: [.font: font])
+            // Leave room for PDFKit rounding the fitted font on long lines.
+            let horizontal = text.count == 1 ? inset : max(inset, padding)
+            return glyph.width + horizontal <= size.width && glyph.height + inset <= size.height
+        }
+        let required = measure(text, font: font, width: singleLine ? .greatestFiniteMagnitude : size.width)
+        return required.width <= size.width && required.height <= size.height
     }
 
     static func fit(_ box: PDFAnnotation, value: String? = nil, singleLine: Bool = false, maximum: CGFloat? = nil) {
         guard let text = value ?? box.contents else { return }
         let font = box.font ?? defaultFont
-        let size = box.bounds.size
         func fits(_ points: CGFloat) -> Bool {
-            let required = measure(text, font: font.withSize(points), width: singleLine ? .greatestFiniteMagnitude : size.width)
-            return required.width <= size.width && required.height <= size.height
+            fitsBox(box, text: text, font: font.withSize(points), singleLine: singleLine)
         }
         var upper = maximum ?? preferredSize(box)
         if fits(upper) {
@@ -423,6 +461,7 @@ struct FormField: Identifiable {
             let option = annotation.buttonWidgetStateString.trimmingCharacters(in: .whitespacesAndNewlines)
             return option.isEmpty ? (isSelected ? "Selected" : "Not selected") : "\(option) · \(isSelected ? "Selected" : "Not selected")"
         case .text, .multilineText, .choice:
+            if annotation.isPasswordField { return isFilled ? "Filled" : "Empty" }
             let summary = value
                 .components(separatedBy: .whitespacesAndNewlines)
                 .filter { !$0.isEmpty }
@@ -437,6 +476,10 @@ struct FormField: Identifiable {
 private struct FormFieldSnapshot: Equatable {
     let stringValue: String
     let buttonState: Int
+    let font: UIFont?
+    let alignment: NSTextAlignment
+    let preferred: NSNumber?
+    let fixed: Bool
 }
 
 struct OutlineEntry: Identifiable {
@@ -487,6 +530,8 @@ final class DocumentSession: NSObject, ObservableObject, PDFDocumentDelegate {
     @Published private(set) var outlineEntries: [OutlineEntry] = []
     @Published private(set) var annotations: [DocumentAnnotation] = []
     @Published private(set) var formFields: [FormField] = []
+    @Published var copiedFillStyle: (points: Int, alignment: NSTextAlignment, fixed: Bool)?
+    @Published var showsFillHighlights = false
     @Published private(set) var selectedFillFieldID: String?
     @Published private(set) var hasTextSelection = false
     @Published private(set) var isSearching = false
@@ -691,6 +736,34 @@ final class DocumentSession: NSObject, ObservableObject, PDFDocumentDelegate {
         return true
     }
 
+    func canFormatFillField(_ field: FormField) -> Bool {
+        guard let document, !isLocked, canFillForms, document.allowsFormFieldEntry,
+              document.allowsCommenting, field.isEditable, !field.annotation.isPasswordField else { return false }
+        return field.kind == .text || field.kind == .multilineText
+    }
+
+    func formatFillField(_ id: String, points: Int? = nil, alignment: NSTextAlignment? = nil, fixed: Bool? = nil) -> Bool {
+        guard let document else { return false }
+        let live = formFields(in: document)
+        guard let field = live.first(where: { $0.id == id }), canFormatFillField(field),
+              live.filter({ $0.logicalID == field.logicalID }).allSatisfy({ canFormatFillField($0) && $0.kind == field.kind }) else { return false }
+        let box = field.annotation
+        if let points, !(6...96).contains(points) { return false }
+        if let fixed { TextBoxLayout.setFixed(fixed, on: box) }
+        if let points {
+            box.setValue(NSNumber(value: points), forAnnotationKey: TextBoxLayout.preferredSizeKey)
+        } else if fixed != nil && box.value(forAnnotationKey: TextBoxLayout.preferredSizeKey) == nil {
+            let size = box.font?.pointSize ?? 0
+            box.setValue(NSNumber(value: Double((6...96).contains(size) ? size : 16)), forAnnotationKey: TextBoxLayout.preferredSizeKey)
+        }
+        if points != nil || fixed != nil { TextBoxLayout.fitField(field) }
+        if let alignment { box.alignment = alignment }
+        formFields = live
+        isModified = true
+        requestSave()
+        return true
+    }
+
     struct FillChoice: Identifiable, Equatable {
         let title: String
         let value: String
@@ -776,11 +849,22 @@ final class DocumentSession: NSObject, ObservableObject, PDFDocumentDelegate {
         )
     }
 
+    func beginLabelStamp(_ title: String, date: Date? = nil) {
+        let label = title.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        guard !label.isEmpty, document?.allowsCommenting == true, !isLocked else { return }
+        let text = label + (date.map { " · " + $0.formatted(date: .numeric, time: .omitted) } ?? "")
+        prepareStamp(nil, text: text)
+    }
+
     func beginStampPlacement(_ stamp: AnnotationStamp) {
+        prepareStamp(stamp, text: "")
+    }
+
+    private func prepareStamp(_ stamp: AnnotationStamp?, text: String) {
         isDrawingEnabled = false
         formFieldPlacement = nil
         finishAnnotationEditing()
-        annotationPlacement = AnnotationPlacement(kind: .stamp, text: "", signatureAsset: nil, stamp: stamp)
+        annotationPlacement = AnnotationPlacement(kind: .stamp, text: text, signatureAsset: nil, stamp: stamp)
     }
 
     func beginSignaturePlacement(_ asset: SignatureAsset) {
@@ -1130,6 +1214,7 @@ final class DocumentSession: NSObject, ObservableObject, PDFDocumentDelegate {
     }
 
     var selectedAnnotationCanChangeLineWidth: Bool {
+        if selectedAnnotation?.annotation.userName == "Folik Stamp" { return false }
         guard let type = selectedAnnotation?.annotation.type?.lowercased() else { return false }
         return ["ink", "square", "circle", "line"].contains(type)
     }
@@ -1222,7 +1307,7 @@ final class DocumentSession: NSObject, ObservableObject, PDFDocumentDelegate {
 
     var selectedIsTextBox: Bool {
         guard let box = selectedAnnotation?.annotation else { return false }
-        return box.type?.lowercased() == "freetext" && box.userName != "Folik Signature" && box.userName != "Folik Initials"
+        return box.type?.lowercased() == "freetext" && box.userName != "Folik Signature" && box.userName != "Folik Initials" && box.userName != "Folik Stamp"
     }
 
     var minimumAnnotationSide: CGFloat {
@@ -1247,6 +1332,42 @@ final class DocumentSession: NSObject, ObservableObject, PDFDocumentDelegate {
             let selectedAnnotation,
             selectedAnnotation.annotation.bounds != originalBounds
         else { return }
+        let mark = selectedAnnotation.annotation
+        let index = selectedAnnotation.pageIndex
+        if mark.type?.lowercased() == "ink", mark.userName == "Folik Stamp" {
+            let target = mark.bounds
+            if originalBounds.size == target.size {
+                // A move changes the origin only. Leave the local strokes alone.
+                recordAnnotationAction(.transformed(mark, pageIndex: index,
+                    from: AnnotationGeometry(bounds: originalBounds, paths: []),
+                    to: AnnotationGeometry(bounds: target, paths: [])))
+            } else {
+                // PDFKit can draw a published stamp on its appearance queue while
+                // we edit. Assemble a complete replacement before attaching it.
+                mark.bounds = originalBounds
+                guard let page = document?.page(at: index) else { return }
+                let paths = mark.paths ?? []
+                let scaled = transformedPaths(paths, from: originalBounds, to: target)
+                guard !paths.isEmpty, scaled.count == paths.count else { return }
+                let replacement = PDFAnnotation(bounds: target, forType: .ink, withProperties: nil)
+                replacement.userName = mark.userName
+                replacement.contents = mark.contents
+                replacement.color = mark.color
+                replacement.border = mark.border?.copy() as? PDFBorder
+                replacement.shouldPrint = mark.shouldPrint
+                replacement.shouldDisplay = mark.shouldDisplay
+                for path in scaled { replacement.add(path) }
+                page.removeAnnotation(mark)
+                page.addAnnotation(replacement)
+                recordAnnotationAction(.batch([.removed(mark, pageIndex: index),
+                                               .added(replacement, pageIndex: index)]))
+                finishAnnotationGeometryChange()
+                selectAnnotation(replacement, pageIndex: index, navigate: false)
+                return
+            }
+            finishAnnotationGeometryChange()
+            return
+        }
         let resizingText = selectedHasFittingText && originalBounds.size != selectedAnnotation.annotation.bounds.size
         let originalGeometry = AnnotationGeometry(
             font: resizingText ? (originalFont ?? selectedAnnotation.annotation.font) : nil,
@@ -1478,11 +1599,11 @@ final class DocumentSession: NSObject, ObservableObject, PDFDocumentDelegate {
         return document
     }
 
-    func prepareShare(mode: DocumentExportMode) async throws -> URL {
+    func prepareShare(mode: DocumentExportMode, options: PDFShareOptions = .init()) async throws -> URL {
         guard await saveForSharing() else { throw CocoaError(.fileWriteUnknown) }
         let sourceURL = item.url
         let worker = Task.detached(priority: .userInitiated) {
-            try DocumentExporter.export(sourceURL: sourceURL, mode: mode)
+            try DocumentExporter.export(sourceURL: sourceURL, mode: mode, options: options)
         }
         let result = try await withTaskCancellationHandler(operation: { try await worker.value }, onCancel: { worker.cancel() })
         if Task.isCancelled { DocumentExporter.removeExport(at: result); throw CancellationError() }
@@ -1515,7 +1636,10 @@ final class DocumentSession: NSObject, ObservableObject, PDFDocumentDelegate {
         guard isModified else { return !saveFailed }
         refreshFormValues()
         do {
-            try saveDocument(document, item.url)
+            let history = VersionHistory(directory: item.url.deletingLastPathComponent())
+            try history.save(item, encrypted: document.isEncrypted) {
+                try saveDocument(document, item.url)
+            }
             savedFormValues = currentFormValues()
             refreshFormValues()
             isModified = false
@@ -1540,6 +1664,16 @@ final class DocumentSession: NSObject, ObservableObject, PDFDocumentDelegate {
                 let key = formFieldID(pageIndex: pageIndex, annotationIndex: annotationIndex, annotation: annotation)
                 guard let snapshot = savedFormValues[key] else { continue }
                 annotation.widgetStringValue = snapshot.stringValue
+                if annotation.widgetFieldType == .text {
+                    TextBoxLayout.setFixed(snapshot.fixed, on: annotation)
+                    annotation.font = snapshot.font
+                    annotation.alignment = snapshot.alignment
+                    if let preferred = snapshot.preferred {
+                        annotation.setValue(preferred, forAnnotationKey: TextBoxLayout.preferredSizeKey)
+                    } else {
+                        annotation.removeValue(forAnnotationKey: TextBoxLayout.preferredSizeKey)
+                    }
+                }
                 Self.restoreButtonState(snapshot.buttonState, to: annotation)
             }
         }
@@ -1701,15 +1835,12 @@ final class DocumentSession: NSObject, ObservableObject, PDFDocumentDelegate {
             border.lineWidth = inkLineWidth
             annotation.border = border
         case .stamp:
-            guard let stamp = placement.stamp else { return }
-            annotation = PDFAnnotation(
-                bounds: clampedBounds(size: CGSize(width: 180, height: 58), centeredAt: point, on: page),
-                forType: .stamp,
-                withProperties: nil
-            )
-            annotation.stampName = stamp.rawValue
-            annotation.contents = stamp.title
-            annotation.color = stamp.color
+            guard page.document?.allowsCommenting == true else { return }
+            let label = placement.stamp?.title.uppercased() ?? placement.text
+            guard !label.isEmpty else { return }
+            let size = CGSize(width: min(224, max(112, 52 + label.count * 13)), height: label.contains(" · ") ? 68 : 62)
+            annotation = StampImprint.make(label, preset: placement.stamp,
+                bounds: clampedBounds(size: size, centeredAt: point, on: page))
         case .signature, .initials:
             guard let asset = placement.signatureAsset else { return }
             let bounds = clampedBounds(size: asset.kind.defaultSize, centeredAt: point, on: page)
@@ -1952,7 +2083,7 @@ final class DocumentSession: NSObject, ObservableObject, PDFDocumentDelegate {
     private func applyGeometry(_ geometry: AnnotationGeometry, to annotation: PDFAnnotation) {
         annotation.bounds = geometry.bounds
         if let font = geometry.font { annotation.font = font }
-        if annotation.type?.lowercased() == "ink" {
+        if annotation.type?.lowercased() == "ink", !geometry.paths.isEmpty {
             replacePaths(on: annotation, with: geometry.paths.compactMap { $0.copy() as? UIBezierPath })
         }
     }
@@ -2174,7 +2305,11 @@ final class DocumentSession: NSObject, ObservableObject, PDFDocumentDelegate {
         Dictionary(uniqueKeysWithValues: formFields.map {
             ($0.id, FormFieldSnapshot(
                 stringValue: $0.annotation.widgetStringValue ?? "",
-                buttonState: $0.annotation.buttonWidgetState.rawValue
+                buttonState: $0.annotation.buttonWidgetState.rawValue,
+                font: $0.annotation.font,
+                alignment: $0.annotation.alignment,
+                preferred: $0.annotation.value(forAnnotationKey: TextBoxLayout.preferredSizeKey) as? NSNumber,
+                fixed: TextBoxLayout.isFixed($0.annotation)
             ))
         })
     }
@@ -2330,6 +2465,13 @@ final class DocumentSession: NSObject, ObservableObject, PDFDocumentDelegate {
         let type = (annotation.type ?? "").lowercased()
         let title: String
         let icon: String
+        if (type == "ink" || type == "freetext"), annotation.userName == "Folik Stamp",
+           let stamp = AnnotationStamp.allCases.first(where: { $0.title.uppercased() == annotation.contents }) {
+            return (stamp.title, "Stamp", "seal")
+        }
+        if type == "ink", annotation.userName == "Folik Stamp" {
+            return ("Stamp", annotation.contents ?? "", "seal")
+        }
         if annotation.userName == "Folik Signature" {
             return ("Signature", annotation.contents?.nilIfEmpty ?? "Saved signature", "signature")
         }

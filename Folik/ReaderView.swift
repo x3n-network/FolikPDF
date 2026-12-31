@@ -77,6 +77,8 @@ private struct ReaderAxisTaskToolbar<Actions: View, Secondary: View, FullScreen:
 private enum ReaderActionFocus: Hashable { case fill, build, pages, search, annotations }
 
 struct ReaderView: View {
+    @Environment(RatingUsage.self) private var ratings: RatingUsage?
+    @State private var countedSave = false
     @StateObject private var session: DocumentSession
     @EnvironmentObject private var library: DocumentLibrary
     private let initialPanel: ReaderPanel?
@@ -101,11 +103,25 @@ struct ReaderView: View {
     @State private var exportTask: Task<Void, Never>?
     @State private var cancellingExport = false
     @State private var preparedExport: PreparedExport?
+    @State private var showingHistory = false
+    @State private var showingInfo = false
+    @State private var pendingLibraryShare: Bool
     @State private var showingShareOptions = false
+    @AppStorage("share.hideFieldBorders") private var hideFieldBorders = false
+    @State private var copyOptions = PDFShareOptions()
+    private var invalidName: Bool {
+        !copyOptions.name.isEmpty && (try? copyOptions.filename()) == nil
+    }
+    private var invalidRange: Bool {
+        !copyOptions.range.isEmpty && (try? PDFImageExporter.parseRange(copyOptions.range, pageCount: session.pageCount)) == nil
+    }
+    private var flattenedMode: DocumentExportMode { hideFieldBorders ? .borderless : .flattened }
     @State private var pendingExportMode: DocumentExportMode?
     @State private var pendingImageExport: ReaderImageExport?
     @State private var presentedImageExport: ReaderImageExport?
     @State private var pendingPreviewExport: URL?
+    @State private var reviewingSmallText: FormField?
+    @State private var signatureReviewID: String?
     @State private var reviewRequiredAfterShare = false
     @State private var pageOrganizerPresented = false
     @State private var pageOrganizerPending = false
@@ -149,7 +165,8 @@ struct ReaderView: View {
         min(420, max(280, viewportWidth * (session.formMode == .build && presentedPanel == .forms ? 0.42 : 0.34)))
     }
 
-    init(item: LibraryDocument, startInFormBuilder: Bool = false, finishForm: ((LibraryDocument) -> Void)? = nil, initialPanel: ReaderPanel? = nil, initialPageIndex: Int? = nil, initialSearchQuery: String? = nil, showScanActions: Bool = false, scanAction: ((LibraryPDFTool) -> Void)? = nil) {
+    init(item: LibraryDocument, openSharing: Bool = false, startInFormBuilder: Bool = false, finishForm: ((LibraryDocument) -> Void)? = nil, initialPanel: ReaderPanel? = nil, initialPageIndex: Int? = nil, initialSearchQuery: String? = nil, showScanActions: Bool = false, scanAction: ((LibraryPDFTool) -> Void)? = nil) {
+        _pendingLibraryShare = State(initialValue: openSharing)
         self.initialPanel = initialPanel
         self.initialPageIndex = initialPageIndex
         self.initialSearchQuery = initialSearchQuery
@@ -270,7 +287,7 @@ struct ReaderView: View {
                     organizePages: requestPageOrganizer
                 )
             }
-            .presentationDetents(dynamicTypeSize.isAccessibilitySize ? [.large] : [.medium, .large])
+            .presentationDetents(panel == .forms || dynamicTypeSize.isAccessibilitySize ? [.large] : [.medium, .large])
             .presentationDragIndicator(.visible)
         }
         .sheet(isPresented: $namingForm) {
@@ -318,6 +335,11 @@ struct ReaderView: View {
                 .interactiveDismissDisabled(session.isLocked)
         }
         .sheet(isPresented: $showingShareOptions, onDismiss: {
+            if let id = signatureReviewID {
+                signatureReviewID = nil
+                session.selectFillField(id)
+                return
+            }
             if reviewRequiredAfterShare {
                 reviewRequiredAfterShare = false
                 presentedPanel = nil
@@ -346,8 +368,19 @@ struct ReaderView: View {
                         Label(session.item.url.lastPathComponent, systemImage: "doc")
                             .font(.headline)
                             .textSelection(.enabled)
+                        TextField("Copy name (optional)", text: $copyOptions.name)
+                            .autocorrectionDisabled().submitLabel(.done)
+                            .accessibilityIdentifier("share.copyName")
                     } footer: {
-                        Text("Your latest changes are saved before sharing.")
+                        if invalidName {
+                            Text("Use a shorter filename without slashes, colons or a leading dot.").foregroundStyle(.red)
+                        } else {
+                            Text("Your latest changes are saved before sharing. Naming a copy won’t rename the original.")
+                        }
+                    }
+                    ShareFieldChecks(session: session, editing: $reviewingSmallText) { field in
+                        signatureReviewID = field.id
+                        showingShareOptions = false
                     }
                     if session.remainingRequiredFormFieldCount > 0 {
                         Section {
@@ -363,10 +396,42 @@ struct ReaderView: View {
                             .accessibilityIdentifier("reader.share.editable")
                         exportPreviewLink("Preview editable copy", mode: .editable)
                     }
+                    .disabled(invalidName || !copyOptions.range.isEmpty)
                     Section {
-                        shareOption("Make entries part of the page", detail: "Creates a flattened copy with current values and annotations fixed into the page appearance.", icon: "checkmark.seal", mode: .flattened)
+                        if session.pageCount > 1 {
+                            HStack {
+                                Text("Pages")
+                                TextField("All or 1-3, 5", text: $copyOptions.range)
+                                    .multilineTextAlignment(.trailing).autocorrectionDisabled().submitLabel(.done)
+                                    .accessibilityLabel("Pages to share").accessibilityIdentifier("share.pages")
+                            }
+                            if invalidRange {
+                                Text("Enter up to \(PDFImageExporter.maximumPages) pages from 1 to \(session.pageCount), or clear for all.").foregroundStyle(.red).font(.footnote)
+                            }
+                        }
+                        Toggle("Hide field borders", isOn: $hideFieldBorders)
+                            .accessibilityIdentifier("reader.share.hideBorders")
+                        shareOption("Make entries part of the page", detail: "Creates a flattened PDF with your answers and annotations fixed in place.", icon: "checkmark.seal", mode: flattenedMode)
                             .accessibilityIdentifier("reader.share.flattened")
-                        exportPreviewLink("Preview flattened copy", mode: .flattened)
+                            .disabled(invalidName || invalidRange)
+                        Button {
+                            copyOptions = copyOptions.currentPage(index: session.pageIndex)
+                            pendingExportMode = flattenedMode
+                            showingShareOptions = false
+                        } label: {
+                            Label("Share Current Page", systemImage: "doc")
+                            Spacer()
+                            Text("Page \(session.pageIndex + 1)").foregroundStyle(.secondary)
+                        }
+                        .accessibilityIdentifier("reader.share.currentPage")
+                        .disabled(invalidName || !(0..<session.pageCount).contains(session.pageIndex))
+                        exportPreviewLink("Preview flattened copy", mode: flattenedMode)
+                            .disabled(invalidName || invalidRange)
+                    } header: {
+                        Text("Flattened copy")
+                    } footer: {
+                        if !copyOptions.range.isEmpty { Text("Clear Pages to share an editable copy.") }
+                        Text("Hide borders and shading on text fields. Printed lines and checkboxes stay visible.")
                     }
                     Section {
                         Button(LibraryTool.exportImages.title, systemImage: LibraryTool.exportImages.icon) {
@@ -376,8 +441,11 @@ struct ReaderView: View {
                         .frame(minHeight: 44)
                         .accessibilityIdentifier("tools.exportImages")
                     }
+                    PageOverlayLink(session: session)
                 }
                 .task { session.noteFormEditing() }
+                .sheet(item: $reviewingSmallText) { field in FillAnswerSheet(session: session, currentID: field.id) }
+                .scrollDismissesKeyboard(.immediately)
                 .navigationTitle("Share PDF")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
@@ -408,7 +476,10 @@ struct ReaderView: View {
             await session.prepareForReading()
             guard !Task.isCancelled else { return }
             passwordPromptPresented = session.isLocked
-            if startInFormBuilder { session.setFormMode(.build); session.beginFormLayoutEditing() }
+            if pendingLibraryShare, !session.isLocked, session.document != nil {
+                pendingLibraryShare = false
+                showingShareOptions = true
+            } else if startInFormBuilder { session.setFormMode(.build); session.beginFormLayoutEditing() }
             else if let initialSearchQuery {
                 presentedPanel = .search
                 if let initialPageIndex { session.goToPage(initialPageIndex) }
@@ -478,6 +549,11 @@ struct ReaderView: View {
                 session.noteFormEditing()
                 session.persistChanges()
             }
+            if ProcessInfo.processInfo.arguments.contains("--clipped-answer"),
+               let field = session.formFields.first(where: { $0.kind == .text }) {
+                _ = session.setFillFieldValue(fieldID: field.id, value: String(repeating: "W", count: 22))
+                _ = session.formatFillField(field.id, points: 30, fixed: true)
+            }
             if ProcessInfo.processInfo.arguments.contains("--prepare-flattened-export") {
                 prepareExport(.flattened)
             }
@@ -496,10 +572,22 @@ struct ReaderView: View {
         .onChange(of: session.isLocked) { _, isLocked in
             passwordPromptPresented = isLocked
         }
+        .task(id: pendingLibraryShare && !session.isLocked && !session.isPreparingDocument && session.document != nil && !passwordPromptPresented) {
+            guard pendingLibraryShare, !session.isLocked, !session.isPreparingDocument,
+                  session.document != nil, !passwordPromptPresented else { return }
+            pendingLibraryShare = false
+            showingShareOptions = true
+        }
         .onChange(of: scenePhase) { _, phase in
             if phase != .active, !session.isLocked, session.document != nil { session.requestSave() }
         }
         .onDisappear {
+            if !countedSave, session.hasSavedChanges, !session.isModified, !session.saveFailed,
+               !session.isSaving, session.errorMessage == nil {
+                countedSave = true
+                ratings?.completed()
+            }
+            LastFormProgress.record(session)
             if session.isModified { session.requestSave() }
         }
         .alert("Document problem", isPresented: errorIsPresented) {
@@ -620,13 +708,23 @@ struct ReaderView: View {
                 Button(action: session.fitPage) {
                     Label("Fit Page", systemImage: "arrow.up.left.and.arrow.down.right")
                 }
+                Divider()
+                Button("Document Info", systemImage: "info.circle") { showingInfo = true }
+                Button("Version History", systemImage: "clock.arrow.circlepath") { showingHistory = true }
+                    .disabled(session.isLocked || session.document == nil || session.document?.isEncrypted == true)
             } label: {
                 Image(systemName: "rectangle.on.rectangle")
                     .frame(width: 44, height: 44)
             }
             .accessibilityLabel("Page layout")
+            .sheet(isPresented: $showingInfo) {
+                DocumentInfoView(item: session.item, library: library)
+            }
+            .sheet(isPresented: $showingHistory) {
+                VersionHistoryView(item: session.item, library: library)
+            }
 
-            Button { showingShareOptions = true } label: {
+            Button { copyOptions = PDFShareOptions(); showingShareOptions = true } label: {
                 Group {
                     if isExporting { ProgressView() }
                     else { Image(systemName: "square.and.arrow.up") }
@@ -729,7 +827,7 @@ struct ReaderView: View {
         exportTask = Task {
             defer { isExporting = false }
             do {
-                let url = try await session.prepareShare(mode: mode)
+                let url = try await session.prepareShare(mode: mode, options: copyOptions)
                 preparedExport = PreparedExport(url: url)
             } catch is CancellationError {
             } catch {
@@ -742,12 +840,12 @@ struct ReaderView: View {
 
     private func exportPreviewLink(_ title: String, mode: DocumentExportMode) -> some View {
         NavigationLink {
-            ExportPreviewView(session: session, mode: mode) { url in
+            ExportPreviewView(session: session, mode: mode, options: copyOptions, hideBorders: $hideFieldBorders) { url in
                 pendingPreviewExport = url
                 showingShareOptions = false
             }
         } label: { Label(title, systemImage: "eye").frame(minHeight: 44) }
-        .accessibilityIdentifier("reader.share.preview." + mode.rawValue)
+        .accessibilityIdentifier("reader.share.preview." + (mode == .borderless ? "flattened" : mode.rawValue))
     }
 
     private func shareOption(_ title: String, detail: String, icon: String, mode: DocumentExportMode) -> some View {
@@ -798,12 +896,19 @@ private struct ReaderImageExport: Identifiable {
     let pageIndex: Int
 }
 
-private struct PreparedExport: Identifiable {
+extension PDFShareOptions {
+    nonisolated func currentPage(index: Int) -> Self {
+        Self(name: name, range: String(index + 1))
+    }
+}
+
+struct PreparedExport: Identifiable {
     let id = UUID()
     let url: URL
 }
 
 struct ActivityView: UIViewControllerRepresentable {
+    @Environment(RatingUsage.self) private var ratings: RatingUsage?
     let urls: [URL]
     var removeAfterSharing = false
 
@@ -811,10 +916,11 @@ struct ActivityView: UIViewControllerRepresentable {
     final class Coordinator {
         private var cleanupURL: URL?
         init(cleanupURL: URL?) { self.cleanupURL = cleanupURL }
-        func finish() {
+        func finish(completed: Bool = true) {
             guard let cleanupURL else { return }
             self.cleanupURL = nil
-            DocumentExporter.removeExportAfterHandoff(at: cleanupURL)
+            if completed { DocumentExporter.removeExportAfterHandoff(at: cleanupURL) }
+            else { DocumentExporter.removeExport(at: cleanupURL) }
         }
     }
 
@@ -822,8 +928,13 @@ struct ActivityView: UIViewControllerRepresentable {
     func makeUIViewController(context: Context) -> UIActivityViewController {
         let controller = UIActivityViewController(activityItems: urls, applicationActivities: nil)
         let coordinator = context.coordinator
-        controller.completionWithItemsHandler = { _, _, _, _ in
-            Task { @MainActor in coordinator.finish() }
+        let usage = ratings
+        controller.completionWithItemsHandler = { _, completed, _, error in
+            let success = completed && error == nil
+            Task { @MainActor in
+                coordinator.finish(completed: completed)
+                if success { usage?.completed() } else { usage?.discard() }
+            }
         }
         return controller
     }

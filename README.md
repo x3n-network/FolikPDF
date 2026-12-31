@@ -1,4 +1,4 @@
-# Folik
+# FolikPDF
 
 Folik is a free, open-source, local-first PDF reader and workspace for iPhone and iPad. No ads, accounts, analytics, or document uploads. Optional tips in Settings support development and unlock nothing.
 
@@ -6,7 +6,7 @@ Folik is a free, open-source, local-first PDF reader and workspace for iPhone an
 
 **Every PDF tool is free. No paywalls or subscriptions.**
 
-**App Store version:** 1.0.8
+**On the App Store: [FolikPDF 1.1.2](docs/RELEASE_NOTES_1.1.2.md)**. Screenshots below show an earlier version.
 
 [Visit the Folik website](https://x3n.network/opensource/folik/)
 
@@ -26,6 +26,10 @@ Folik is a free, open-source, local-first PDF reader and workspace for iPhone an
 Screenshots show Folik 1.0.8 on iPhone: the library list, reading, form filling, signing, redaction, and the library grid.
 
 ## What's new
+
+- [1.1.2](docs/RELEASE_NOTES_1.1.2.md): Share a page or a ZIP, try a custom compression target, and preview page numbers. Review duplicates, rename a batch with Undo, inspect storage and document details, and compare named snapshots.
+- **1.1 series:** Review suggested answers from My Information before filling blank fields, check forms before sharing, and return to recent work. Quick Tools put scans and templates within reach. Add stamps and watermarks or recover a previous version.
+- [1.0.10](docs/RELEASE_NOTES_1.0.10.md): Adjust Tap to Fill text size, alignment and color, undo changes, and review small text or missed fields.
 
 - [1.0.8](docs/RELEASE_NOTES_1.0.8.md): Full-screen reading (tap the page to hide or show the bars), PNG/JPEG page export, **More from X3N** in Settings, and optional **Support Folik** tips.
 - [1.0.7](docs/RELEASE_NOTES_1.0.7.md): Library updates from the Folik folder in Files, **Refresh Library** and **Import PDFs** in Shortcuts, and batch **Organize** with **Undo**.

@@ -18,7 +18,7 @@ final class AppLockTests: XCTestCase {
         suiteName = nil
     }
 
-    func testEnabledLockStartsCoveredAndCanBeDisabled() {
+    func testEnabledLockStartsCoveredAndCanBeDisabled() async {
         defaults.set(true, forKey: AppLockManager.enabledKey)
         let lock = AppLockManager(defaults: defaults, authenticator: { true })
 
@@ -27,6 +27,7 @@ final class AppLockTests: XCTestCase {
         XCTAssertTrue(lock.obscuresContent)
 
         lock.setEnabled(false)
+        for _ in 0..<20 where lock.isEnabled { await Task.yield() }
         XCTAssertFalse(lock.isEnabled)
         XCTAssertFalse(lock.isLocked)
         XCTAssertFalse(lock.obscuresContent)
@@ -56,6 +57,26 @@ final class AppLockTests: XCTestCase {
         XCTAssertEqual(authenticationCount, 2)
         XCTAssertFalse(lock.isLocked)
         XCTAssertFalse(lock.obscuresContent)
+    }
+
+    func testCannotDisableLockWithoutFreshConfirmation() async {
+        defaults.set(true, forKey: AppLockManager.enabledKey)
+        var attempts = 0
+        let manager = AppLockManager(defaults: defaults, authenticator: {
+            attempts += 1
+            return attempts != 2
+        })
+        await manager.authenticate()
+        XCTAssertFalse(manager.isLocked)
+        manager.setEnabled(false)
+        for _ in 0..<20 where attempts < 2 { await Task.yield() }
+        XCTAssertEqual(attempts, 2)
+        XCTAssertTrue(manager.isEnabled)
+        XCTAssertTrue(defaults.bool(forKey: AppLockManager.enabledKey))
+        manager.setEnabled(false)
+        for _ in 0..<20 where manager.isEnabled { await Task.yield() }
+        XCTAssertFalse(manager.isEnabled)
+        XCTAssertFalse(defaults.bool(forKey: AppLockManager.enabledKey))
     }
 
     func testEnablingPersistsOnlyAfterSuccessfulAuthentication() async {

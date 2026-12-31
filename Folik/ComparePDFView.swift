@@ -154,7 +154,7 @@ struct ComparePDFView: View {
     }
 }
 
-private struct PDFComparisonReportView: View {
+struct PDFComparisonReportView: View {
     let report: PDFComparisonReport
     let originalName: String
     let revisedName: String

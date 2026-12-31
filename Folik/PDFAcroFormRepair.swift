@@ -12,7 +12,7 @@ nonisolated enum PDFAcroFormRepair {
     // FreeText default appearance as a name. Only touch its exact writer layout,
     // with live xref entries and verified byte boundaries, never arbitrary streams.
     private static func repairAppearances(_ data: Data) -> Data {
-        guard data.range(of: Data("<< /Length1 ".utf8)) != nil,
+        guard data.range(of: Data("<< /Length1 ".utf8)) != nil || data.range(of: Data("/FolikPreferredSize ".utf8)) != nil,
               let source = String(data: data, encoding: .isoLatin1),
               let trailer = finalTrailer(in: source), !trailer.isEncrypted,
               trailer.startXRef < data.count else { return data }
@@ -22,7 +22,7 @@ nonisolated enum PDFAcroFormRepair {
               table.dropFirst(header.utf8.count + trailer.size * 20).drop(while: { $0 == 10 }).starts(with: "trailer".utf8),
               table.range(of: Data("/Prev".utf8)) == nil else { return data }
         var updates: [(Reference, String)] = []
-        let pattern = #"(?m)^(\d+) 0 obj\n(?=<< (?:/Length1 |/AP << /N |/AAPL:AKExtras << /AAPL:AKPDFAnnotationDictionary ))"#
+        let pattern = #"(?m)^(\d+) 0 obj\n(?=<< (?:/Length1 |/AP << /N |/FolikFixedSize 1 |/AAPL:AKExtras << /AAPL:AKPDFAnnotationDictionary ))"#
         for match in regex(pattern, in: source) {
             guard let id = integer(match, group: 1, in: source), NSMaxRange(match.range) < trailer.startXRef, id > 0, id < trailer.size,
                   table.dropFirst(header.utf8.count + id * 20).starts(with: String(format: "%010d 00000 n ", match.range.location).utf8)
@@ -39,7 +39,9 @@ nonisolated enum PDFAcroFormRepair {
                 updates.append((ref, "<< /Length1 \(length) /Length \(length) >>\nstream\n\(program)\nendstream"))
             } else if let end = bytes.prefix(262144).range(of: Data("\nendobj\n".utf8)),
                       var body = String(data: data[start..<end.lowerBound], encoding: .isoLatin1),
-                      body.contains("/AP << /N "), body.hasSuffix("/Subtype /FreeText /F 4 >>") {
+                      body.contains("/AP << /N "),
+                      body.hasSuffix("/Subtype /FreeText /F 4 >>") ||
+                        (body.contains("/Subtype /Widget") && body.contains("/FT /Tx") && body.contains("/FolikPreferredSize ")) {
                 // PDFKit may write the nested Apple dictionary before the outer appearance.
                 let names = regex(#"\((?:\\.|[^()\\])*\)|/DA\s+(/[.A-Za-z0-9_-]+#2320[0-9.]+#2320Tf(?:#23200#2320g|(?:#2320[01]\.\d{3}){3}#2320rg))\s"#, in: body).filter { $0.range(at: 1).location != NSNotFound }
                 guard !names.isEmpty else { continue }

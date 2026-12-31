@@ -1,11 +1,111 @@
 import SwiftUI
 import PDFKit
 
+struct FillTextEditor: View {
+    @ObservedObject var session: DocumentSession
+    let field: FormField
+    let showInfo: () -> Void
+    @State private var rejected = false
+
+    private var answer: Binding<String> {
+        Binding(get: { session.formFields.first { $0.id == field.id }?.value ?? "" },
+                set: { rejected = !session.setFillFieldValue(fieldID: field.id, value: $0) })
+    }
+
+    var body: some View {
+        let box = field.annotation
+        VStack(alignment: .leading, spacing: 8) {
+            TextField(field.title, text: answer, axis: field.kind == .multilineText ? .vertical : .horizontal)
+                .lineLimit(field.kind == .multilineText ? 5...12 : 1...1)
+                .textFieldStyle(.plain)
+                .multilineTextAlignment(box.alignment == .center ? .center : box.alignment == .right ? .trailing : .leading)
+                .padding(12)
+                .frame(minHeight: 52)
+                .background(FolikTheme.raisedSurface, in: RoundedRectangle(cornerRadius: 12))
+                .overlay { RoundedRectangle(cornerRadius: 12).stroke(FolikTheme.cobalt.opacity(0.5), lineWidth: 1) }
+                .accessibilityIdentifier("reader.fill.value")
+            if session.canFormatFillField(field) {
+                HStack(spacing: 4) {
+                    Menu {
+                        ForEach([6, 8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 48], id: \.self) { points in
+                            Button("\(points) pt") { rejected = !session.formatFillField(field.id, points: points) }
+                        }
+                    } label: {
+                        Label(box.font.map { $0.pointSize > 0 ? "\(Int($0.pointSize.rounded())) pt" : "Auto" } ?? "Size", systemImage: "textformat.size")
+                            .frame(minHeight: 44)
+                    }
+                    .accessibilityIdentifier("reader.fill.size")
+                    Spacer(minLength: 0)
+                    align(.left, "left")
+                    align(.center, "center")
+                    align(.right, "right")
+                }
+                .tint(FolikTheme.cobalt)
+                Picker("Text sizing", selection: Binding(
+                    get: { TextBoxLayout.isFixed(box) },
+                    set: { rejected = !session.formatFillField(field.id, fixed: $0) }
+                )) {
+                    Text("Auto-fit").tag(false)
+                    Text("Fixed").tag(true)
+                }
+                .pickerStyle(.segmented)
+                .accessibilityIdentifier("reader.fill.sizing")
+                if TextBoxLayout.fixedOverflow(field) {
+                    Text("This answer may be clipped. Choose Auto-fit or a smaller size.")
+                        .font(.footnote).foregroundStyle(.orange)
+                        .accessibilityIdentifier("reader.fill.overflow")
+                } else if let preferred = box.value(forAnnotationKey: TextBoxLayout.preferredSizeKey) as? NSNumber,
+                   let actual = box.font?.pointSize, actual + 0.05 < CGFloat(preferred.doubleValue) {
+                    Text("\(preferred.intValue) pt selected. Fits at \(actual, specifier: "%.1f") pt in this box.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+            }
+            HStack {
+                Button("My Information", systemImage: "person.crop.circle") { showInfo() }
+                    .accessibilityIdentifier("fill.info")
+                Spacer()
+                if session.canFormatFillField(field) {
+                    Menu("Style", systemImage: "paintbrush") {
+                        Button("Copy formatting") {
+                            let preferred = box.value(forAnnotationKey: TextBoxLayout.preferredSizeKey) as? NSNumber
+                            let size = preferred?.intValue ?? Int((box.font?.pointSize ?? 16).rounded())
+                            session.copiedFillStyle = (min(96, max(6, size)), box.alignment, TextBoxLayout.isFixed(box))
+                        }
+                        Button("Paste formatting") {
+                            if let style = session.copiedFillStyle {
+                                rejected = !session.formatFillField(field.id, points: style.points, alignment: style.alignment, fixed: style.fixed)
+                            }
+                        }.disabled(session.copiedFillStyle == nil)
+                    }.accessibilityIdentifier("fill.style")
+                }
+            }.font(.subheadline).frame(minHeight: 44)
+
+            if rejected { Text("This change couldn’t be applied. Check the field on the page.").font(.footnote) }
+        }
+    }
+
+    private func align(_ alignment: NSTextAlignment, _ name: String) -> some View {
+        let selected = field.annotation.alignment == alignment
+        return Button {
+            rejected = !session.formatFillField(field.id, alignment: alignment)
+        } label: {
+            Image(systemName: "text.align\(name)")
+                .frame(width: 44, height: 44)
+                .background(FolikTheme.cobalt.opacity(selected ? 0.14 : 0), in: RoundedRectangle(cornerRadius: 10))
+        }
+        .accessibilityLabel("Align \(name)")
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityIdentifier("reader.fill.\(name)")
+    }
+}
+
 /// One real PDF field at a time. Selection belongs to the document session, not
 /// this composition, so showing a pane or rebuilding the reader never navigates.
 struct ReaderFillCompanion: View {
     @ObservedObject var session: DocumentSession
     let close: () -> Void
+    @State private var infoField: FormField?
+    @State private var reviewingFields = false
     @FocusState private var editorFocused: Bool
     @State private var mutationNotice: String?
 
@@ -40,6 +140,11 @@ struct ReaderFillCompanion: View {
                     }
                     if !session.formFields.isEmpty {
                         fieldMenu
+                        if session.canFillForms && session.fillableFormFieldCount > 0 {
+                            FillHighlightControl(session: session)
+                        }
+                        Button("Review fields", systemImage: "checklist") { editorFocused = false; reviewingFields = true }
+                            .frame(minHeight: 44).accessibilityIdentifier("fill.review")
                     }
                     if let field = session.selectedFillField {
                         selectedEditor(field)
@@ -94,6 +199,15 @@ struct ReaderFillCompanion: View {
         .tint(FolikTheme.cobalt)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("reader.fill.companion")
+        .sheet(item: $infoField) { target in
+            PersonalInfoSheet { value in recordMutation(session.setFillFieldValue(fieldID: target.id, value: value)) }
+        }
+        .sheet(isPresented: $reviewingFields) {
+            FormReview(session: session) { id in
+                reviewingFields = false
+                session.selectFillField(id)
+            }
+        }
         .onAppear { session.prepareFillCompanion() }
         .onChange(of: session.formFields.map(\.id)) { _, _ in session.prepareFillCompanion() }
         .onChange(of: session.selectedFillFieldID) { _, _ in
@@ -196,15 +310,8 @@ struct ReaderFillCompanion: View {
                     .focused($editorFocused)
                     .accessibilityIdentifier("reader.fill.value")
             } else {
-                TextField(field.title, text: textBinding(field.id), axis: field.kind == .multilineText ? .vertical : .horizontal)
-                    .lineLimit(field.kind == .multilineText ? 5...12 : 1...1)
-                    .textFieldStyle(.plain)
-                    .padding(12)
-                    .frame(minHeight: 52)
-                    .background(FolikTheme.raisedSurface, in: RoundedRectangle(cornerRadius: 12))
-                    .overlay { RoundedRectangle(cornerRadius: 12).stroke(FolikTheme.cobalt.opacity(0.5), lineWidth: 1) }
+                FillTextEditor(session: session, field: field) { infoField = field }
                     .focused($editorFocused)
-                    .accessibilityIdentifier("reader.fill.value")
             }
         case .checkbox:
             Toggle(field.title, isOn: Binding(

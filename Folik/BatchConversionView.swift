@@ -3,6 +3,7 @@ import UniformTypeIdentifiers
 
 struct BatchConversionView: View {
     var libraryDocuments: [LibraryDocument] = []
+    @Environment(RatingUsage.self) private var ratings: RatingUsage?
     var didSave: (() -> Void)? = nil
     @State private var loadedInitialSources = false
     private var isLibraryMerge: Bool { !libraryDocuments.isEmpty }
@@ -153,7 +154,7 @@ struct BatchConversionView: View {
         saving = true; busy = true; error = nil; status = "Saving prepared PDFs…"
         task = Task {
             defer { saving = false; busy = false }
-            do { _ = try await library.importBatchPDFs(outputs); didSave?(); dismiss() }
+            do { _ = try await library.importBatchPDFs(outputs); ratings?.completed(); didSave?(); dismiss() }
             catch { self.error = error.localizedDescription }
         }
     }

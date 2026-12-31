@@ -1,4 +1,5 @@
 import AVFoundation
+import StoreKit
 import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
@@ -16,8 +17,23 @@ private struct LibrarySearchLaunch {
 }
 
 struct ContentView: View {
+    @State private var ratings = RatingUsage()
+    @Environment(\.requestReview) private var requestReview
+    @EnvironmentObject private var lockForRating: AppLockManager
+
+    private var idleLibrary: Bool {
+        path.isEmpty && scenePhase == .active && !lockForRating.isLocked && !libraryIsImporting &&
+        library.errorMessage == nil && pendingImport == nil && !isSettingsPresented && !toolsPresented &&
+        !isImporterPresented && !isScannerPresented && !templatesPresented && !showingDeleted &&
+        !batchPresented && !officeConverterPresented && conversionMode == nil && pdfToolRequest == nil &&
+        !cameraPermissionAlertPresented && !showingDuplicates && searchText.isEmpty && !isDropTargeted
+    }
+
     @Environment(\.scenePhase) private var scenePhase
     @State private var showingDeleted = false
+    @State private var checkingDuplicates = false
+    @State private var pendingImport: ReviewedImport?
+    @State private var showingDuplicates = false
     @EnvironmentObject private var library: DocumentLibrary
     @State private var path: [LibraryDocument] = []
     @State private var initialFormDocumentID: UUID?
@@ -38,6 +54,7 @@ struct ContentView: View {
     @State private var searchResult = LibrarySearchResult()
     @State private var searchingText = false
     @State private var searchIndex = LibrarySearchIndex()
+    @State private var shareLaunch: UUID?
     @State private var searchLaunch: LibrarySearchLaunch?
     @State private var handledDebugLaunch = false
     @State private var isDropTargeted = false
@@ -49,13 +66,32 @@ struct ContentView: View {
             libraryRoot
                 .navigationDestination(for: LibraryDocument.self) { item in
                     let launch = searchLaunch?.documentID == item.id ? searchLaunch : nil
-                    ReaderView(item: item,
+                    ReaderView(item: item, openSharing: shareLaunch == item.id,
                                initialPanel: launch != nil ? .search : (item.id == initialFormDocumentID ? .forms : nil),
                                initialPageIndex: launch?.pageIndex,
                                initialSearchQuery: launch?.query,
                                showScanActions: item.id == scannedDocumentID,
                                scanAction: { tool in pdfToolRequest = LibraryPDFToolRequest(tool: tool, sourceURL: item.url) })
                 }
+        }
+        .environment(ratings)
+        .task(id: path.isEmpty ? ratings.opportunity : nil) {
+            guard path.isEmpty, let ticket = ratings.opportunity else { return }
+            do { try await Task.sleep(for: .seconds(1.5)) } catch { return }
+            guard !Task.isCancelled, ratings.opportunity == ticket else { return }
+            let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+                .filter { $0.activationState == .foregroundActive }
+            guard idleLibrary, windows.count == 1, let window = windows.first?.keyWindow,
+                  let root = window.rootViewController, root.presentedViewController == nil,
+                  root.transitionCoordinator == nil else { ratings.discard(); return }
+            if ratings.claim() {
+                requestReview()
+                #if DEBUG
+                if ProcessInfo.processInfo.arguments.contains("--ui-test-rating-ready") {
+                    print("Folik rating request issued at library")
+                }
+                #endif
+            }
         }
         .pdfDropDestination(
             isEnabled: !library.isImporting,
@@ -94,12 +130,7 @@ struct ContentView: View {
             allowsMultipleSelection: true
         ) { result in
             guard case .success(let urls) = result else { return }
-            Task {
-                let imported = await library.importDocuments(at: urls)
-                if imported.count == 1, let document = imported.first {
-                    path.append(document)
-                }
-            }
+            Task { await reviewImport(urls) }
         }
         .fullScreenCover(isPresented: $isScannerPresented) {
             DocumentScannerView(
@@ -107,6 +138,7 @@ struct ContentView: View {
                     isScannerPresented = false
                     Task {
                         if let document = await library.importScannedPages(pages) {
+                            ratings.completed()
                             scannedDocumentID = document.id
                             path.append(document)
                         }
@@ -147,6 +179,7 @@ struct ContentView: View {
             }
         }) { mode in
             PDFConversionView(mode: mode) { document in
+                ratings.completed()
                 convertedDocument = document
                 conversionMode = nil
             }
@@ -158,6 +191,7 @@ struct ContentView: View {
             }
         }) {
             OfficeConversionView { document in
+                ratings.completed()
                 convertedDocument = document
                 officeConverterPresented = false
             }
@@ -168,21 +202,25 @@ struct ContentView: View {
             if request.tool == .fillable {
                 FillablePDFView(initialURL: request.sourceURL) { document in
                     initialFormDocumentID = document.id
+                    ratings.completed()
                     convertedDocument = document
                     pdfToolRequest = nil
                 }
             } else if request.tool == .redact {
                 RedactionView(initialURL: request.sourceURL) { document in
+                    ratings.completed()
                     convertedDocument = document
                     pdfToolRequest = nil
                 }
             } else if request.tool == .sanitize {
                 PrivacyReportView(initialURL: request.sourceURL) { document in
+                    ratings.completed()
                     convertedDocument = document
                     pdfToolRequest = nil
                 }
             } else if request.tool == .protect {
                 ProtectPDFView(initialURL: request.sourceURL) { document in
+                    ratings.completed()
                     convertedDocument = document
                     pdfToolRequest = nil
                 }
@@ -194,6 +232,7 @@ struct ContentView: View {
                 ImageExportView(initialURL: request.sourceURL)
             } else {
                 PDFToolView(compress: request.tool == .compress, initialURL: request.sourceURL) { document in
+                    ratings.completed()
                     convertedDocument = document
                     pdfToolRequest = nil
                 }
@@ -201,15 +240,12 @@ struct ContentView: View {
         }
         .sheet(isPresented: $batchPresented) { BatchConversionView() }
         .onOpenURL { url in
-            Task {
-                if let document = await library.importDocuments(at: [url]).first {
-                    path.append(document)
-                }
-            }
+            Task { await reviewImport([url]) }
         }
         .onChange(of: path.count) { _, count in
             if count == 0 {
                 scannedDocumentID = nil
+                shareLaunch = nil
                 searchLaunch = nil
                 Task { await library.refreshInBackground() }
             }
@@ -266,6 +302,29 @@ struct ContentView: View {
                     .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showingDeleted = false } } }
             }
         }
+        .alert("Matching PDFs found", isPresented: $showingDuplicates, presenting: pendingImport) { request in
+            if let match = request.matchingURL {
+                Button("Open Existing") {
+                    pendingImport = nil
+                    PDFTransferItem.removeTemporaryCopies(request.temporary)
+                    if let item = library.documents.first(where: { $0.url == match }) {
+                        if path.last?.id != item.id { path.append(item) }
+                    } else { library.errorMessage = "The matching PDF is no longer in the library." }
+                }
+            }
+            Button(request.duplicates.count == 1 ? "Skip Duplicate" : "Skip Duplicates") {
+                pendingImport = nil
+                Task { await finishImport(request, skipping: true) }
+            }
+            Button("Import Anyway") {
+                pendingImport = nil
+                Task { await finishImport(request, skipping: false) }
+            }
+            Button("Cancel", role: .cancel) {
+                pendingImport = nil
+                PDFTransferItem.removeTemporaryCopies(request.temporary)
+            }
+        } message: { request in Text(request.message) }
         .alert("Couldn’t complete that action", isPresented: errorIsPresented) {
             Button("OK", role: .cancel) { library.errorMessage = nil }
         } message: {
@@ -286,7 +345,7 @@ struct ContentView: View {
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("--ui-test-library-importing") { return true }
         #endif
-        return library.isImporting
+        return library.isImporting || checkingDuplicates
     }
 
     @ViewBuilder
@@ -311,6 +370,11 @@ struct ContentView: View {
             openTools: { toolsPresented = true },
             openSettings: { isSettingsPresented = true },
             openRecentlyDeleted: { showingDeleted = true },
+            shareOptions: { document in
+                searchLaunch = nil
+                shareLaunch = document.id
+                path.append(document)
+            },
             openDocument: {
                 searchLaunch = nil
                 path.append($0)
@@ -403,10 +467,54 @@ struct ContentView: View {
         }
     }
 
+    private struct ReviewedImport {
+        let urls: [URL]
+        let temporary: [PDFTransferItem]
+        let duplicates: Set<Int>
+        let matchingURL: URL?
+        var message: String {
+            let names = duplicates.sorted().prefix(3).map { urls[$0].lastPathComponent }.joined(separator: ", ")
+            return "\(duplicates.count) of \(urls.count) match a PDF in your library or this selection: \(names)\(duplicates.count > 3 ? "…" : ""). Skipping keeps the first copy."
+        }
+    }
+
+    private func reviewImport(_ urls: [URL], temporary: [PDFTransferItem] = []) async {
+        guard !checkingDuplicates, pendingImport == nil, !library.isImporting else {
+            PDFTransferItem.removeTemporaryCopies(temporary)
+            library.errorMessage = "Folik is finishing another import. Try again in a moment."
+            return
+        }
+        checkingDuplicates = true
+        defer { checkingDuplicates = false }
+        let existing = library.documents.map(\.url)
+        do {
+            let scan = try await Task.detached { try DuplicateScan.check(existing: existing, incoming: urls) }.cancellableValue
+            let match = urls.count == 1 ? scan.groups.first(where: { $0.contains(urls[0]) })?.first : nil
+            let request = ReviewedImport(urls: urls, temporary: temporary, duplicates: scan.duplicateIndices,
+                                         matchingURL: match.flatMap { existing.contains($0) ? $0 : nil })
+            if request.duplicates.isEmpty { await finishImport(request, skipping: false) }
+            else { pendingImport = request; showingDuplicates = true }
+        } catch { PDFTransferItem.removeTemporaryCopies(temporary) }
+    }
+
+    private func finishImport(_ request: ReviewedImport, skipping: Bool) async {
+        defer { PDFTransferItem.removeTemporaryCopies(request.temporary) }
+        let urls = request.urls.enumerated().compactMap { index, url in
+            skipping && request.duplicates.contains(index) ? nil : url
+        }
+        guard !urls.isEmpty else { return }
+        let imported = await library.importDocuments(at: urls)
+        if imported.count == 1, let document = imported.first { path.append(document) }
+        else if imported.isEmpty, library.errorMessage == nil {
+            library.errorMessage = "Folik couldn’t import the PDFs. Try again in a moment."
+        }
+    }
+
     private func importDroppedPDFs(_ items: [PDFTransferItem]) {
         guard !items.isEmpty else { return }
         Task {
-            defer { PDFTransferItem.removeTemporaryCopies(items) }
+            var handedOff = false
+            defer { if !handedOff { PDFTransferItem.removeTemporaryCopies(items) } }
             let urls = items.map(\.url)
             do {
                 let validation = Task.detached(priority: .userInitiated) {
@@ -416,12 +524,8 @@ struct ContentView: View {
                     operation: { try await validation.value },
                     onCancel: { validation.cancel() }
                 )
-                let imported = await library.importDocuments(at: urls)
-                if imported.count == 1, let document = imported.first {
-                    path.append(document)
-                } else if imported.isEmpty, library.errorMessage == nil {
-                    library.errorMessage = "Folik is finishing another import. Drop those PDFs again in a moment."
-                }
+                handedOff = true
+                await reviewImport(urls, temporary: items)
             } catch is CancellationError {
                 return
             } catch {

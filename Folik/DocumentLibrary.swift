@@ -29,6 +29,7 @@ final class DocumentLibrary: ObservableObject {
     @Published private(set) var readingResume: LibraryResume?
     @Published private(set) var recentlyDeleted: [DeletedDocument] = []
     @Published private(set) var unreadableDeletedCount = 0
+    var deletedPDFURLs: [URL] { recentlyDeleted.map { trash.pdf($0.id) } }
     private var trash: RecentlyDeletedStore { RecentlyDeletedStore(root: documentsDirectory.appendingPathComponent(".folik-trash", isDirectory: true)) }
     @Published private(set) var personalTemplates: [PersonalFormTemplate] = []
     private var templatesDirectory: URL { documentsDirectory.appendingPathComponent(".folik-templates", isDirectory: true) }
@@ -404,6 +405,107 @@ final class DocumentLibrary: ObservableObject {
         organization = records
     }
 
+    struct RenameChange: Identifiable {
+        let id: UUID
+        let source: URL
+        let destination: URL
+        fileprivate let inode: UInt64
+    }
+
+    enum RenameError: LocalizedError {
+        case invalidStart, stale, unchanged, conflict(String), rollback
+
+        var errorDescription: String? {
+            switch self {
+            case .invalidStart: "Enter 1 to 9 digits for the starting number."
+            case .stale: "The selected PDFs changed. Select them again."
+            case .unchanged: "These PDFs already have those names."
+            case .conflict(let name): "“\(name)” is already in use. Choose another name or starting number."
+            case .rollback: "Some filenames couldn’t be restored. Check your library before trying again."
+            }
+        }
+    }
+
+    private func renameIdentity(at url: URL) throws -> UInt64 {
+        let attributes = try fileManager.attributesOfItem(atPath: url.path)
+        guard attributes[.type] as? FileAttributeType == .typeRegular,
+              let number = attributes[.systemFileNumber] as? NSNumber else { throw RenameError.stale }
+        return number.uint64Value
+    }
+
+    func batchRenamePreview(_ selection: [LibraryDocument], name: String, start: String) throws -> [RenameChange] {
+        let stem = try PDFConverter.fileName(name).dropLast(4)
+        guard (1...9).contains(start.utf8.count), start.utf8.allSatisfy({ (48...57).contains($0) }),
+              let first = Int(start) else { throw RenameError.invalidStart }
+        let current = Set(documents)
+        guard !selection.isEmpty, Set(selection.map(\.id)).count == selection.count,
+              selection.allSatisfy(current.contains) else { throw RenameError.stale }
+        let plan = try selection.enumerated().map { offset, item in
+            let digits = String(first + offset)
+            let zeros = String(repeating: "0", count: max(0, start.count - digits.count))
+            let filename = try PDFConverter.fileName("\(stem) \(zeros)\(digits)")
+            guard filename.utf8.count <= 255 else { throw PDFConversionError.invalidName }
+            return RenameChange(id: item.id, source: item.url,
+                                destination: documentsDirectory.appendingPathComponent(filename),
+                                inode: try renameIdentity(at: item.url))
+        }
+        try checkRenameTargets(plan, records: organization)
+        return plan
+    }
+
+    // Never borrow another selected PDF's name, even if it would be vacated later.
+    private func checkRenameTargets(_ plan: [RenameChange], records: [String: LibraryMetadata]) throws {
+        guard plan.contains(where: { $0.source != $0.destination }) else { throw RenameError.unchanged }
+        let names = try fileManager.contentsOfDirectory(atPath: documentsDirectory.path)
+        var occupied = Set((names + records.keys).map { $0.lowercased() })
+        for change in plan where change.source != change.destination {
+            let target = change.destination.lastPathComponent
+            guard occupied.insert(target.lowercased()).inserted else { throw RenameError.conflict(target) }
+        }
+    }
+
+    func undoBatchRename(_ plan: [RenameChange]) throws {
+        try applyBatchRename(plan.map {
+            RenameChange(id: $0.id, source: $0.destination, destination: $0.source, inode: $0.inode)
+        })
+    }
+
+    func applyBatchRename(_ plan: [RenameChange]) throws {
+        var records = try LibraryOrganization.load(from: organizationURL)
+        try checkRenameTargets(plan, records: records)
+        let current = Dictionary(uniqueKeysWithValues: documents.map { ($0.id, $0.url) })
+        for change in plan {
+            let source = change.source.lastPathComponent
+            guard current[change.id] == change.source, records[source]?.documentID == change.id,
+                  try renameIdentity(at: change.source) == change.inode else { throw RenameError.stale }
+            if change.source != change.destination {
+                records[change.destination.lastPathComponent] = records.removeValue(forKey: source)
+            }
+        }
+
+        var moved: [RenameChange] = []
+        do {
+            for change in plan where change.source != change.destination {
+                try fileManager.moveItem(at: change.source, to: change.destination)
+                moved.append(change)
+            }
+            try LibraryOrganization.save(records, to: organizationURL)
+        } catch {
+            var failed = false
+            for change in moved.reversed() {
+                do { try fileManager.moveItem(at: change.destination, to: change.source) }
+                catch { failed = true }
+            }
+            if failed { refresh(); throw RenameError.rollback }
+            throw error
+        }
+        for change in moved {
+            bookmarkStore.moveBookmarks(from: change.source, to: change.destination)
+            readerStateStore.moveState(from: change.source, to: change.destination)
+        }
+        refresh()
+    }
+
     @discardableResult
     func rename(_ document: LibraryDocument, to proposedName: String) throws -> LibraryDocument {
         guard documents.contains(where: { $0.url == document.url }) else { throw CocoaError(.fileNoSuchFile) }
@@ -434,6 +536,27 @@ final class DocumentLibrary: ObservableObject {
     }
 
     @discardableResult
+    func recoverVersion(_ id: UUID, of item: LibraryDocument) throws -> LibraryDocument {
+        guard document(id: item.id)?.url == item.url else { throw CocoaError(.fileNoSuchFile) }
+        let data = try VersionHistory(directory: documentsDirectory).data(id, from: item)
+        let name = String(item.displayName.prefix(40)) + " Recovered.pdf"
+        let destination = Self.uniqueDestination(named: name, in: documentsDirectory, fileManager: fileManager)
+        var records = try LibraryOrganization.load(from: organizationURL)
+        guard records[item.url.lastPathComponent]?.documentID == item.id else { throw CocoaError(.fileNoSuchFile) }
+        var metadata = LibraryMetadata()
+        metadata.documentID = UUID()
+        records[destination.lastPathComponent] = metadata
+        try data.write(to: destination, options: [.withoutOverwriting, .completeFileProtection])
+        do { try LibraryOrganization.save(records, to: organizationURL) }
+        catch {
+            try? fileManager.removeItem(at: destination)
+            throw error
+        }
+        refresh()
+        guard let copy = documents.first(where: { $0.id == metadata.documentID }) else { throw CocoaError(.fileReadUnknown) }
+        return copy
+    }
+
     func duplicate(_ document: LibraryDocument) throws -> LibraryDocument {
         guard documents.contains(where: { $0.url == document.url }) else { throw CocoaError(.fileNoSuchFile) }
         let destination = Self.uniqueDestination(
@@ -470,6 +593,7 @@ final class DocumentLibrary: ObservableObject {
         let previous = try LibraryOrganization.load(from: organizationURL)
         var records = previous
         records.removeValue(forKey: document.url.lastPathComponent)
+        try VersionHistory(directory: documentsDirectory).clear(document.id)
         let staging = documentsDirectory.appendingPathComponent(".discard-\(UUID().uuidString).pdf")
         try fileManager.moveItem(at: document.url, to: staging)
         do {
@@ -540,6 +664,10 @@ final class DocumentLibrary: ObservableObject {
 
     func permanentlyDelete(_ item: DeletedDocument) throws {
         defer { refresh() }
+        let record = try trash.read(item.id)
+        if let id = record.metadata.documentID {
+            try VersionHistory(directory: documentsDirectory).clear(id)
+        }
         try trash.remove(item.id)
     }
 
@@ -759,6 +887,22 @@ final class DocumentLibrary: ObservableObject {
                 border.lineWidth = 1.5
                 field.border = border
                 page.addAnnotation(field)
+                if ProcessInfo.processInfo.arguments.contains("--review-warnings") {
+                    field.widgetStringValue = "7"
+                    field.font = UIFont(name: "Helvetica", size: 5)
+                    field.setValue(NSNumber(value: 5), forAnnotationKey: TextBoxLayout.preferredSizeKey)
+                    let sig = PDFAnnotation(bounds: CGRect(x: 72, y: 510, width: 320, height: 40), forType: .widget, withProperties: nil)
+                    sig.widgetFieldType = .signature
+                    sig.fieldName = "Signature"
+                    page.addAnnotation(sig)
+                }
+                if ProcessInfo.processInfo.arguments.contains("--review-fields") {
+                    let email = PDFAnnotation(bounds: CGRect(x: 72, y: 510, width: 320, height: 40), forType: .widget, withProperties: nil)
+                    email.widgetFieldType = .text
+                    email.fieldName = "Email"
+                    email.widgetStringValue = ""
+                    page.addAnnotation(email)
+                }
                 let highlight = PDFAnnotation(
                     bounds: CGRect(x: 68, y: 680, width: 330, height: 34),
                     forType: .highlight,
@@ -767,7 +911,11 @@ final class DocumentLibrary: ObservableObject {
                 highlight.color = FolikTheme.annotationYellow
                 highlight.contents = "Searchable heading"
                 page.addAnnotation(highlight)
-                guard document.write(to: fixtureURL) else {
+                if ProcessInfo.processInfo.arguments.contains("--review-warnings") {
+                    // Raw PDFKit writes the 5 pt default appearance as a name, which reopens at 12 pt.
+                    guard let data = document.dataRepresentation() else { throw CocoaError(.fileWriteUnknown) }
+                    try PDFAcroFormRepair.repair(data).write(to: fixtureURL, options: .atomic)
+                } else if !document.write(to: fixtureURL) {
                     throw CocoaError(.fileWriteUnknown)
                 }
             }

@@ -102,6 +102,19 @@ nonisolated enum LibraryPDFTool: String, CaseIterable, Identifiable {
     }
 }
 
+extension LibraryTool {
+    static func quickOptions(canScan: Bool) -> [LibraryTool] {
+        [.importPDF, .templates, .sample] + (canScan ? [.scan] : []) +
+            LibraryPDFTool.allCases.compactMap { LibraryTool(rawValue: $0.rawValue) }
+    }
+
+    static func pins(from names: String) -> [LibraryTool] {
+        var seen = Set<LibraryTool>()
+        return names.split(separator: ",").compactMap { LibraryTool(rawValue: String($0)) }
+            .filter { seen.insert($0).inserted }
+    }
+}
+
 struct LibraryToolsView: View {
     let canScan: Bool
     let choose: (LibraryTool) -> Void

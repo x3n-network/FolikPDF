@@ -176,6 +176,34 @@ final class AdaptiveReaderUITests: XCTestCase {
         XCTAssertTrue(app.buttons["reader.read"].isHittable)
     }
 
+    func testNativeFillLayout() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-test-fixture", "--open-first-document", "--open-forms-panel"]
+        app.launch()
+        func capture(_ name: String) {
+            let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            shot.name = name; shot.lifetime = .keepAlways; add(shot)
+        }
+        let editor = app.textFields["reader.fill.value"]
+        let format = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'reader.form.format.'")).firstMatch
+        XCTAssertTrue(app.buttons["fill.review"].waitForExistence(timeout: 10))
+        capture("Native-panel")
+        if format.exists { format.tap() }
+        XCTAssertTrue(editor.waitForExistence(timeout: 5))
+        editor.tap(); editor.typeText("Ada")
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        capture("Native-edit")
+        let center = app.buttons["reader.fill.center"]
+        center.tap()
+        capture("Native-centered")
+        XCTAssertTrue(center.wait(for: \.isSelected, toEqual: true, timeout: 3))
+        XCTAssertEqual(editor.value as? String, "Ada")
+        XCUIDevice.shared.orientation = .landscapeLeft
+        XCTAssertTrue(editor.waitForExistence(timeout: 5))
+        capture("Natural-landscape")
+        XCTAssertEqual(editor.value as? String, "Ada")
+    }
+
     func testExpandedFillKeepsPDFContextAndDraftAcrossWidthChanges() {
         XCUIDevice.shared.orientation = .landscapeLeft
         let app = XCUIApplication()

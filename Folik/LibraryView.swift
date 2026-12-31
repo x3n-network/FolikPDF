@@ -99,6 +99,9 @@ struct LibraryView: View {
     @AppStorage("folik.librarySortOrder") private var sortOrderRawValue = LibrarySortOrder.newest.rawValue
     @State private var organizing: LibraryDocumentSelection?
     @State private var renaming: LibraryDocument?
+    @State private var archive: PreparedExport?
+    @State private var archiving = false
+    @State private var batchRenaming: LibraryDocumentSelection?
     @State private var merging: LibraryDocumentSelection?
     @State private var selection: Set<LibraryDocument.ID> = []
     @State private var isSelecting = false
@@ -140,6 +143,10 @@ struct LibraryView: View {
     let openTools: () -> Void
     let openSettings: () -> Void
     var openRecentlyDeleted: () -> Void = {}
+    @State private var showingStorage = false
+    @State private var storageCompression: LibraryDocument?
+    @State private var infoItem: LibraryDocument?
+    let shareOptions: (LibraryDocument) -> Void
     let openDocument: (LibraryDocument) -> Void
     var openSearchHit: (LibraryDocument, LibrarySearchHit) -> Void = { _, _ in }
     var openDocumentWindow: ((LibraryDocument) -> Void)? = nil
@@ -163,8 +170,37 @@ struct LibraryView: View {
         .sheet(item: $organizing) { selection in
             organizationEditor(for: selection)
         }
+        .sheet(isPresented: $showingStorage, onDismiss: {
+            if let item = storageCompression {
+                storageCompression = nil
+                openDocumentTool(.compress, item)
+            }
+        }) {
+            VersionStorageView(library: library) { item in
+                storageCompression = item
+                showingStorage = false
+            }
+        }
+        .sheet(item: $infoItem) { item in DocumentInfoView(item: item, library: library) }
         .sheet(item: $renaming) { document in
             renameEditor(for: document)
+        }
+        .sheet(item: $archive) { export in
+            ActivityView(urls: [export.url], removeAfterSharing: true)
+        }
+        .sheet(item: $batchRenaming) { batch in
+            BatchRenameView(documents: batch.documents) { plan in
+                selection.removeAll()
+                isSelecting = false
+                showNotice("Renamed \(plan.filter { $0.source != $0.destination }.count) PDFs", actionTitle: "Undo") {
+                    do {
+                        try library.undoBatchRename(plan)
+                        showNotice("Rename undone")
+                    } catch {
+                        library.errorMessage = "Folik couldn’t undo the rename. \(error.localizedDescription)"
+                    }
+                }
+            }
         }
         .sheet(item: $merging) { selection in
             BatchConversionView(libraryDocuments: selection.documents) {
@@ -297,6 +333,7 @@ struct LibraryView: View {
                     Label("Refresh Library", systemImage: "arrow.clockwise")
                 }
                 .disabled(library.isRefreshing || isImporting)
+                Button("Library Storage", systemImage: "internaldrive") { showingStorage = true }
             } label: {
                 Label("Library Actions", systemImage: "ellipsis.circle")
             }
@@ -397,38 +434,17 @@ struct LibraryView: View {
                     .listRowSeparator(.hidden)
             }
 
-            if !hasFilters && !hasSearchQuery && !isSelecting, let resume = library.readingResume {
+            if !hasFilters && !hasSearchQuery && !isSelecting {
                 Section {
-                    HStack(alignment: .top, spacing: 8) {
-                        Button { openDocument(resume.document) } label: {
-                            VStack(alignment: .leading, spacing: 5) {
-                                Label("Continue Reading", systemImage: "book")
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundStyle(FolikTheme.cobalt)
-                                Text(resume.document.displayName)
-                                    .font(.headline)
-                                    .foregroundStyle(FolikTheme.ink)
-                                    .lineLimit(2)
-                                Text("Page \(resume.pageIndex + 1) of \(resume.document.pageCount)")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("library.resume")
-                        .accessibilityLabel("Continue reading \(resume.document.displayName), page \(resume.pageIndex + 1) of \(resume.document.pageCount)")
-                        Button(action: library.dismissReadingResume) {
-                            Image(systemName: "xmark")
-                                .font(.body)
-                                .frame(width: 44, height: 44)
-                        }
-                        .buttonStyle(.borderless)
-                        .accessibilityLabel("Dismiss Continue Reading")
-                        .accessibilityIdentifier("library.dismissResume")
+                    if let resume = library.readingResume {
+                        ContinueWorking(documents: documents, latest: resume,
+                                        open: openDocument, dismiss: library.dismissReadingResume)
                     }
-                    .padding(.vertical, 4)
+                    LibraryQuickTools(canScan: canScan, documents: visible,
+                                      openImporter: openImporter, openScanner: openScanner,
+                                      openSample: openSample, openTemplates: openTemplates,
+                                      openDocumentTool: openDocumentTool)
+                        .disabled(isImporting)
                 }
             }
 
@@ -507,7 +523,21 @@ struct LibraryView: View {
         .scrollDismissesKeyboard(.interactively)
         .listSectionSpacing(16)
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if isSelecting { bulkActionBar }
+            if isSelecting {
+                VStack(spacing: 0) {
+                    if !selectedDocuments.isEmpty {
+                        let items = selectedDocuments
+                        let size = ByteCountFormatter.string(fromByteCount: items.reduce(Int64(0)) { $0 + $1.fileSize }, countStyle: .file)
+                        Text("\(items.count) \(items.count == 1 ? "PDF" : "PDFs") · \(size)")
+                            .font(.subheadline.weight(.medium)).monospacedDigit()
+                            .padding(.vertical, 6).accessibilityIdentifier("selection.size")
+                    }
+                    if archiving { ProgressView("Preparing ZIP…") }
+                    bulkActionBar
+                }
+                .background(.bar)
+                .disabled(archiving)
+            }
         }
     }
 
@@ -671,6 +701,8 @@ struct LibraryView: View {
                     { action(document) }
                 },
                 delete: { moveToRecentlyDeleted([document]) },
+                info: { infoItem = document },
+                advancedShare: { shareOptions(document) },
                 openTool: { openDocumentTool($0, document) }
             )
     }
@@ -797,6 +829,29 @@ struct LibraryView: View {
                 .disabled(selection.count < 2 || selection.count > 20 || isImporting)
                 .accessibilityHint("Select between 2 and 20 PDFs to merge")
                 Button {
+                    batchRenaming = LibraryDocumentSelection(documents: selectedDocuments)
+                } label: {
+                    Label("Rename PDFs", systemImage: "pencil")
+                }
+                .disabled(selection.count < 2 || isImporting)
+                Button("Share as ZIP", systemImage: "doc.zipper") {
+                    let urls = selectedDocuments.map(\.url)
+                    archiving = true
+                    Task {
+                        defer { archiving = false }
+                        do {
+                            let url = try await Task.detached(priority: .userInitiated) {
+                                try SelectionArchive.stage(urls)
+                            }.cancellableValue
+                            guard isSelecting, selectedDocuments.map(\.url) == urls else {
+                                DocumentExporter.removeExport(at: url)
+                                return
+                            }
+                            archive = PreparedExport(url: url)
+                        } catch { library.errorMessage = "Couldn’t create ZIP. Try fewer PDFs or check available storage." }
+                    }
+                }.disabled(isImporting || selectedDocuments.isEmpty)
+                Button {
                     organizing = LibraryDocumentSelection(documents: selectedDocuments)
                 } label: {
                     Label("Organize", systemImage: "folder")
@@ -829,7 +884,6 @@ struct LibraryView: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
-        .background(.bar)
         .overlay(alignment: .top) { Divider() }
     }
 
@@ -906,6 +960,8 @@ private struct DocumentRow: View {
     let openSearchHit: (LibrarySearchHit) -> Void
     let openInNewWindow: (() -> Void)?
     let delete: () -> Void
+    let info: () -> Void
+    let advancedShare: () -> Void
     let openTool: (LibraryPDFTool) -> Void
 
     private var accessibilityDescription: String {
@@ -1006,6 +1062,9 @@ private struct DocumentRow: View {
                         Label("Tools", systemImage: "wrench.and.screwdriver")
                     }
                     .disabled(toolsDisabled)
+                    Button("Document Info", systemImage: "info.circle", action: info)
+                    Button("Share Options", systemImage: "square.and.arrow.up.circle", action: advancedShare)
+                        .disabled(toolsDisabled)
                     ShareLink(item: document.url) {
                         Label("Share a copy", systemImage: "square.and.arrow.up")
                     }

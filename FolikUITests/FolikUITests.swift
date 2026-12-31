@@ -11,6 +11,8 @@ final class FolikUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["--ui-test-fixture", "--ui-test-dropped-pdf"]
         app.launch()
+        XCTAssertTrue(app.buttons["Import Anyway"].waitForExistence(timeout: 10))
+        app.buttons["Import Anyway"].tap()
 
         XCTAssertTrue(app.navigationBars["Folik UI Test 2"].waitForExistence(timeout: 8))
         app.navigationBars.buttons["Library"].tap()
@@ -186,6 +188,159 @@ final class FolikUITests: XCTestCase {
         XCTAssertTrue(app.segmentedControls["reader.form.mode"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.segmentedControls["reader.form.mode"].buttons["Fill"].isSelected)
         capture("direct-form-builder-finished", in: app)
+    }
+
+    func testReviewAndMoveBetweenAnswers() {
+        XCUIDevice.shared.orientation = .portrait
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-test-fixture", "--open-first-document", "--open-forms-panel", "--review-fields"]
+        app.launch()
+        let review = app.buttons["fill.review"]
+        XCTAssertTrue(review.waitForExistence(timeout: 8))
+        review.tap()
+        let search = app.textFields["review.search"]
+        XCTAssertTrue(search.waitForExistence(timeout: 4))
+        search.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 4))
+        search.typeText("email")
+        let rows = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'review.row.'"))
+        XCTAssertEqual(rows.count, 1)
+        XCTAssertTrue(rows.firstMatch.label.contains("Email"))
+        rows.firstMatch.tap()
+        capture("review-open", in: app)
+        let answer = app.textFields["reader.fill.value"]
+        XCTAssertTrue(answer.waitForExistence(timeout: 4))
+        answer.tap(); answer.typeText("ada@example.org")
+        app.buttons["review.previous"].tap()
+        answer.tap(); answer.typeText("Ada")
+        app.buttons["review.next"].tap()
+        XCTAssertEqual(answer.value as? String, "ada@example.org")
+        app.buttons["review.done"].tap()
+        XCTAssertTrue(app.buttons["review.clear"].waitForExistence(timeout: 4))
+        app.buttons["review.clear"].tap()
+        app.segmentedControls.buttons["Blank"].tap()
+        XCTAssertEqual(rows.count, 0)
+        app.segmentedControls.buttons["Required"].tap()
+        XCTAssertTrue(app.staticTexts["No missing required fields"].waitForExistence(timeout: 3))
+        app.segmentedControls.buttons["Filled"].tap()
+        XCTAssertEqual(rows.count, 2)
+        capture("review-filled", in: app)
+    }
+
+    func testFillToolsCopySizeAndInsertSavedInfo() {
+        XCUIDevice.shared.orientation = .portrait
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-test-fixture", "--open-first-document", "--open-forms-panel", "--review-fields"]
+        app.launch()
+        let size = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'reader.form.format.'")).firstMatch
+        XCTAssertTrue(size.waitForExistence(timeout: 8))
+        XCTAssertTrue(size.label.contains("Text size"))
+        size.tap()
+        app.buttons["reader.fill.size"].tap()
+        app.buttons["14 pt"].tap()
+        app.buttons["reader.fill.center"].tap()
+        app.buttons["fill.style"].tap()
+        app.buttons["Copy formatting"].tap()
+        app.buttons["review.next"].tap()
+        app.buttons["fill.style"].tap()
+        app.buttons["Paste formatting"].tap()
+        XCTAssertTrue(app.buttons["reader.fill.center"].isSelected)
+        XCTAssertTrue(app.buttons["reader.fill.size"].label.contains("14"))
+        app.buttons["fill.info"].tap()
+        let email = app.textFields["info.Email"]
+        XCTAssertTrue(email.waitForExistence(timeout: 4))
+        email.tap(); email.typeText("ada@example.org")
+        app.buttons["info.save"].tap()
+        app.buttons["fill.info"].tap()
+        app.buttons["insert.Email"].tap()
+        XCTAssertEqual(app.textFields["reader.fill.value"].value as? String, "ada@example.org")
+        capture("fill-tools", in: app)
+    }
+
+    func testShareAutoFit() {
+        let app = launchApp(additionalArguments: ["--ui-test-fixture", "--open-first-document", "--clipped-answer"])
+        XCTAssertTrue(app.buttons["reader.export"].waitForExistence(timeout: 10))
+        app.buttons["reader.export"].tap()
+        let fit = app.buttons["share.autoFit"]
+        XCTAssertTrue(fit.waitForExistence(timeout: 5))
+        fit.tap()
+        XCTAssertTrue(fit.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["reader.share.editable"].exists)
+    }
+
+    func testShareFlagsTinyTextAndSignature() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-test-fixture", "--open-first-document", "--review-warnings"]
+        app.launch()
+        XCTAssertTrue(app.buttons["reader.export"].waitForExistence(timeout: 8))
+        app.buttons["reader.export"].tap()
+        XCTAssertTrue(app.buttons["share.smallText"].waitForExistence(timeout: 4))
+        XCTAssertTrue(app.buttons["share.signature"].exists)
+        XCTAssertTrue(app.buttons["reader.share.editable"].exists)
+        app.buttons["share.smallText"].tap()
+        XCTAssertTrue(app.buttons["reader.fill.size"].waitForExistence(timeout: 5))
+    }
+
+    func testCustomStampMenu() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-test-fixture", "--open-first-document", "--open-annotations-panel"]
+        app.launch()
+        XCTAssertTrue(app.buttons["reader.annotation.add"].waitForExistence(timeout: 8))
+        app.buttons["reader.annotation.add"].tap()
+        app.buttons["Stamp"].tap()
+        XCTAssertTrue(app.buttons["Custom stamp"].waitForExistence(timeout: 3))
+        app.buttons["Custom stamp"].tap()
+        app.textFields["stamp.text"].tap(); app.textFields["stamp.text"].typeText("Reviewed")
+        app.switches["stamp.date"].tap()
+        app.buttons["stamp.place"].tap()
+        XCTAssertTrue(app.buttons["reader.annotation.placeCenter"].waitForExistence(timeout: 4))
+        app.buttons["reader.annotation.placeCenter"].tap()
+    }
+
+    func testFixedSizeKeepsLongAnswersAndCanReturnToAuto() {
+        XCUIDevice.shared.orientation = .portrait
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-test-fixture", "--open-first-document", "--open-forms-panel"]
+        app.launch()
+        let edit = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'reader.form.format.'")).firstMatch
+        XCTAssertTrue(edit.waitForExistence(timeout: 10))
+        edit.tap()
+        let size = app.buttons["reader.fill.size"]
+        XCTAssertTrue(size.waitForExistence(timeout: 5))
+        size.tap(); app.buttons["24 pt"].tap()
+        let picker = app.segmentedControls["reader.fill.sizing"]
+        XCTAssertTrue(picker.waitForExistence(timeout: 3))
+        picker.buttons["Fixed"].tap()
+        let answer = app.textFields["reader.fill.value"]
+        answer.tap()
+        let text = "WWWWWWWWWWWWWWWWWWWW"
+        answer.typeText(text)
+        XCTAssertTrue(app.staticTexts["reader.fill.overflow"].waitForExistence(timeout: 3))
+        XCTAssertTrue(size.label.contains("24"))
+        capture("Fixed size warning", in: app)
+        picker.buttons["Auto-fit"].tap()
+        XCTAssertFalse(size.label.contains("24"))
+        XCTAssertEqual(answer.value as? String, text)
+    }
+
+    func testFillAdjustsAnsweredField() {
+        XCUIDevice.shared.orientation = .portrait
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-test-fixture", "--open-first-document", "--open-forms-panel"]
+        app.launch()
+        let format = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'reader.form.format.'")).firstMatch
+        XCTAssertTrue(format.waitForExistence(timeout: 10))
+        format.tap()
+        let answer = app.textFields["reader.fill.value"]
+        XCTAssertTrue(answer.waitForExistence(timeout: 4))
+        answer.tap()
+        answer.typeText("Ada")
+        app.buttons["reader.fill.size"].tap()
+        app.buttons["12 pt"].tap()
+        app.buttons["reader.fill.center"].tap()
+        XCTAssertEqual(answer.value as? String, "Ada")
+        XCTAssertTrue(app.buttons["reader.fill.center"].isSelected)
+        capture("fill-formatted", in: app)
     }
 
     func testBuildAndFillSeparateToolsAndPreserveFormNavigation() {
@@ -1632,6 +1787,32 @@ final class FolikUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["2 annotations"].waitForExistence(timeout: 3))
     }
 
+    func testPlacePaidAndDatedCustomStamps() {
+        for label in ["Paid", "Custom stamp"] {
+            let app = XCUIApplication()
+            app.launchArguments = ["--ui-test-fixture", "--open-first-document", "--open-annotations-panel"]
+            app.launch()
+            XCTAssertTrue(app.navigationBars["Annotations"].waitForExistence(timeout: 6))
+            app.buttons["reader.annotation.add"].tap()
+            app.buttons["Stamp"].tap()
+            app.buttons[label].tap()
+            if label == "Custom stamp" {
+                let field = app.textFields["stamp.text"]
+                field.tap(); field.typeText("Client copy")
+                let toggle = app.switches["stamp.date"]
+                toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.91, dy: 0.5)).tap()
+                XCTAssertEqual(toggle.value as? String, "1")
+                app.buttons["stamp.place"].tap()
+            }
+            let place = app.buttons["reader.annotation.placeCenter"]
+            XCTAssertTrue(place.waitForExistence(timeout: 5)); place.tap()
+            capture("placed-" + label, in: app)
+            readerTool("Annotations", in: app).tap()
+            XCTAssertTrue(app.staticTexts["2 annotations"].waitForExistence(timeout: 4))
+            app.terminate()
+        }
+    }
+
     func testApprovedStampCanBePlacedFromAnnotationMenu() {
         let app = XCUIApplication()
         app.launchArguments = [
@@ -2215,7 +2396,20 @@ final class FolikUITests: XCTestCase {
         let app = launchApp(additionalArguments: ["--ui-test-fixture", "--open-first-document", "--place-test-signature"])
         XCTAssertTrue(app.buttons["reader.export"].waitForExistence(timeout: 8))
         app.buttons["reader.export"].tap()
+        XCTAssertTrue(app.textFields["share.copyName"].waitForExistence(timeout: 3))
+        let borders = app.switches["reader.share.hideBorders"]
+        let list = app.collectionViews.containing(.textField, identifier: "share.copyName").firstMatch
+        if !borders.exists || borders.frame.maxY > list.frame.maxY - 60 {
+            list.swipeUp()
+        }
+        capture("Share options", in: app)
+        guard borders.waitForExistence(timeout: 5) else { return XCTFail("Missing border option") }
+        if borders.value as? String == "0" {
+            borders.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+        }
+        XCTAssertEqual(borders.value as? String, "1")
         let preview = app.buttons["reader.share.preview.flattened"]
+        if !preview.exists { borders.swipeUp() }
         XCTAssertTrue(preview.waitForExistence(timeout: 5))
         if !preview.isHittable { app.swipeUp() }
         preview.tap()
@@ -2223,6 +2417,12 @@ final class FolikUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Page 1 of 2"].waitForExistence(timeout: 10))
         app.buttons["Next"].tap()
         XCTAssertTrue(app.staticTexts["Page 2 of 2"].waitForExistence(timeout: 5))
+        let compare = app.switches["export.preview.borders"]
+        compare.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+        XCTAssertTrue(app.staticTexts["Visible entries and annotations are part of the pages in this copy."].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Page 2 of 2"].exists)
+        compare.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+        XCTAssertTrue(app.staticTexts["Clean copy: check your answers and any lines printed on the page."].waitForExistence(timeout: 10))
         capture("flattened-export-preview", in: app)
         app.buttons["export.preview.share"].tap()
         XCTAssertTrue(app.otherElements["ActivityListView"].waitForExistence(timeout: 10))
